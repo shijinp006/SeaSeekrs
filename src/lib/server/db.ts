@@ -18,16 +18,18 @@ function pool() {
     connectionString: url.toString(),
     ...(ssl !== undefined && { ssl }),
     max: hosted ? 5 : 10, // Vercel runs several copies of the app, each with a pool of its own
-    connectionTimeoutMillis: hosted ? 8000 : known ? 3000 : 500, // how long a visitor waits while the database is down
+    // how long a visitor waits while the database is down. Not too short: under `next dev` the first compile keeps
+    // the server busy for seconds, and a connection that was fine would be given up
+    connectionTimeoutMillis: known ? 10_000 : 500,
     idleTimeoutMillis: 30_000,
   };
 }
 
 const create = () => new PrismaClient({ adapter: new PrismaPg(pool()), transactionOptions: { maxWait: 8000, timeout: 15000 } });
 
-// One client across hot reloads. After `prisma generate` changed the models (or the database it is for), a running
-// `next dev` would keep the old client: it is made again when what it was made for changes.
-const MODELS = `postgresql:${Object.values(Prisma.ModelName).join(",")}`;
+// One client across hot reloads. After `prisma generate` changed the models, or DATABASE_URL was changed in .env, a
+// running `next dev` would keep the old client: it is made again when what it was made for changes.
+const MODELS = `postgresql:${Object.values(Prisma.ModelName).join(",")}:${process.env.DATABASE_URL ?? ""}`;
 const store = globalThis as unknown as { prisma?: PrismaClient; prismaModels?: string };
 if (store.prisma && store.prismaModels !== MODELS) {
   void store.prisma.$disconnect().catch(() => {});
