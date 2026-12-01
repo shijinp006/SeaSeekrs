@@ -2,6 +2,7 @@ import Link from "next/link";
 import { MonthColumns, ServiceBars, TrendChart } from "@/components/admin/Charts";
 import { CARD, LINE } from "@/components/studio/styles";
 import { Badge, Icon, type IconName } from "@/components/studio/ui";
+import { BOAT_STATUS_LABEL, BOAT_STATUSES, type BoatStatus } from "@/lib/boats";
 import { STATUS_LABEL } from "@/lib/booking";
 import { countBookings, latestBookings } from "@/lib/server/bookings";
 import { db } from "@/lib/server/db";
@@ -10,6 +11,14 @@ import { requireUser } from "@/lib/server/session";
 import { getSections } from "@/lib/server/studio";
 
 export const instant = false;
+
+/** The colour of each boat status, the same as the badges of the Boats page */
+const FLEET_LOOK: Record<BoatStatus, { bar: string }> = {
+  AVAILABLE: { bar: "bg-[#2c9a68]" },
+  BOOKED: { bar: "bg-[#cf8f10]" },
+  MAINTENANCE: { bar: "bg-[#c0532b]" },
+  HIDDEN: { bar: "bg-[#9aa8ad]" },
+};
 
 /** One card of the report: a title with what it shows, an optional control or link, then the chart */
 function Card({ title, info, action, children, className = "" }: { title: string; info: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
@@ -36,14 +45,16 @@ export default async function AdminOverview() {
     latestBookings(),
     getSections(),
     db.user.count({ where: { active: true } }),
-    db.boat.count({ where: { status: "AVAILABLE" } }).catch(() => 0),
+    db.boat.groupBy({ by: ["status"], _count: { _all: true } }).catch(() => []),
     bookingReport(),
   ]);
+  const fleet = Object.fromEntries(BOAT_STATUSES.map((s) => [s, boats.find((g) => g.status === s)?._count._all ?? 0])) as Record<BoatStatus, number>;
+  const fleetTotal = Object.values(fleet).reduce((a, b) => a + b, 0);
   const stats: { label: string; value: number; icon: IconName; href: string; warn?: boolean }[] = [
     { label: "New bookings", value: counts.NEW, icon: "calendar", href: "/admin/bookings?status=NEW", warn: counts.NEW > 0 },
     { label: "All bookings", value: counts.all, icon: "calendar", href: "/admin/bookings" },
     { label: "Services", value: sections["services.items"].value.items.length, icon: "wave", href: "/admin/services" },
-    { label: "Boats available", value: boats, icon: "boat", href: "/admin/boats" },
+    { label: "Boats available", value: fleet.AVAILABLE, icon: "boat", href: "/admin/boats?status=AVAILABLE" },
     { label: "Active users", value: users, icon: "users", href: "/admin/users" },
   ];
   const yearTotal = report.thisYear.reduce((n, m) => n + m.count, 0);
@@ -80,6 +91,46 @@ export default async function AdminOverview() {
           </li>
         ))}
       </ul>
+
+      {/* the fleet at a glance: each status opens its boats */}
+      <section className={`${CARD} mb-5 p-5 sm:p-6`} aria-labelledby="fleet-title">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 id="fleet-title" className="text-[1.0625rem] font-semibold">
+            Boats by status <span className="font-normal text-(--mute)">{fleetTotal} in all</span>
+          </h2>
+          <Link href="/admin/boats" className="text-[0.8125rem] text-(--accent) underline-offset-4 hover:underline">
+            Manage boats
+          </Link>
+        </div>
+        {fleetTotal ? (
+          <>
+            {/* one bar, split by status: the share of the fleet in each */}
+            <div className="mb-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+              {BOAT_STATUSES.filter((s) => fleet[s]).map((s) => (
+                <span key={s} className={FLEET_LOOK[s].bar} style={{ flexGrow: fleet[s] }} />
+              ))}
+            </div>
+            <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {BOAT_STATUSES.map((s) => (
+                <li key={s}>
+                  <Link href={`/admin/boats?status=${s}`} className="flex items-center gap-3 rounded-[0.8rem] border border-(--rule) px-4 py-3 transition-colors hover:border-(--accent)">
+                    <span aria-hidden className={`size-2.5 shrink-0 rounded-full ${FLEET_LOOK[s].bar}`} />
+                    <span className="min-w-0 flex-1 truncate text-[0.875rem] text-(--mute)">{BOAT_STATUS_LABEL[s]}</span>
+                    <span className="text-[1.25rem] font-semibold tabular-nums">{fleet[s]}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="text-(--mute)">
+            No boats yet.{" "}
+            <Link href="/admin/boats" className="text-(--accent) underline-offset-4 hover:underline">
+              Add the first one
+            </Link>
+          </p>
+        )}
+      </section>
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Card title="Bookings by service" info="For each service: the share of its bookings that are confirmed or done, against those still new or cancelled.">

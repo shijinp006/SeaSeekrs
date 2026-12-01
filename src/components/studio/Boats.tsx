@@ -1,12 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Shimmer } from "@/components/Shimmer";
 import { BOAT_STATUS_HINT, BOAT_STATUS_LABEL, BOAT_STATUSES, isOnWebsite, type BoatRow, type BoatStatus } from "@/lib/boats";
 import { confirmAction, confirmAndRun, toast } from "@/lib/notify";
 import { send, type Result } from "@/lib/studio/client";
-import { ImageField } from "./ImagePicker";
+import type { Field } from "@/lib/studio/fields";
+import { FieldInput } from "./Fields";
 import { Badge, Icon, ICON_BTN, INPUT, LABEL, LINE, Modal, NAVY, Note } from "./ui";
 
 // The boats of one service, used on the Boats page and inside the form of a service:
@@ -26,6 +27,7 @@ export const blankBoat = (serviceSlug: string): BoatDraft => ({
   name: "",
   description: "",
   photo: "",
+  photos: [],
   length: "",
   capacity: 0,
   pricePerHour: 0,
@@ -38,6 +40,21 @@ const factsOf = (b: Pick<BoatRow, "length" | "capacity" | "pricePerHour">) =>
 
 /** A boat not saved yet (in the form of a new service) has an id of its own, never sent */
 const LOCAL = "local-";
+
+/** The photos of a boat: the same picker as the photos of a service */
+const PHOTOS: Field = { key: "photos", label: "Photos", type: "images", minItems: 0, maxItems: 10, hint: "The first one is the main photo. Use the arrows to change the order." };
+
+/** What the server takes: `photo` is worked out there, from the photos */
+const toSend = ({ serviceSlug, name, description, photos, length, capacity, pricePerHour, status }: Omit<BoatDraft, "id">) => ({
+  serviceSlug,
+  name,
+  description,
+  photos,
+  length,
+  capacity,
+  pricePerHour,
+  status,
+});
 const isLocal = (id: string) => id.startsWith(LOCAL);
 
 // ── the window ──────────────────────────────────────────────────────────────
@@ -116,9 +133,15 @@ export function BoatForm({
         <Text label="Price per hour (AED)" error={errors.pricePerHour} hint="0: “Ask for the price”" wide={!!services}>
           <input type="number" min={0} value={draft.pricePerHour} onChange={(e) => set("pricePerHour", Number(e.target.value))} className={INPUT} />
         </Text>
-        <Text label="Photo" error={errors.photo} wide group>
-          <ImageField value={draft.photo} onChange={(p) => set("photo", p)} optional invalid={!!errors.photo} />
-        </Text>
+        <div className="col-span-full">
+          <FieldInput
+            field={PHOTOS}
+            value={draft.photos}
+            onChange={(v) => setDraft((d) => ({ ...d, photos: v as string[], photo: (v as string[])[0] ?? "" }))}
+            errors={errors}
+            path="photos"
+          />
+        </div>
         <Text label="Description" error={errors.description} wide>
           <textarea rows={3} value={draft.description} onChange={(e) => set("description", e.target.value)} maxLength={1000} className={INPUT} />
         </Text>
@@ -160,6 +183,8 @@ export function BoatList({
   services,
   local,
   onMoved,
+  only,
+  choices,
 }: {
   service: Service;
   boats: BoatRow[];
@@ -168,21 +193,25 @@ export function BoatList({
   local?: boolean;
   /** a boat was moved to another service */
   onMoved?: (slug: string) => void;
+  /** only the boats with this status (a list by status): no ordering, no adding */
+  only?: BoatStatus;
+  /** given: "Add a boat" is a dropdown of these boats (from other services), and a new one */
+  choices?: { boats: BoatRow[]; services: Service[]; onPick: (boat: BoatRow) => void };
 }) {
   const [editing, setEditing] = useState<BoatDraft | null>(null);
   const [busy, setBusy] = useState(false);
-  const shown = boats.filter((b) => b.serviceSlug === service.slug).sort((a, b) => a.sortOrder - b.sortOrder);
+  const shown = boats.filter((b) => b.serviceSlug === service.slug && (!only || b.status === only)).sort((a, b) => a.sortOrder - b.sortOrder);
   const put = (boat: BoatRow) => setBoats((all) => (all.some((b) => b.id === boat.id) ? all.map((b) => (b.id === boat.id ? boat : b)) : [...all, boat]));
 
   const save = async ({ id, ...data }: BoatDraft): Promise<Result<unknown>> => {
     if (local) {
       if (!data.name.trim()) return { ok: false, error: "Some fields need another look", fields: { name: "This is required" } };
-      const row = { ...data, id: id ?? `${LOCAL}${crypto.randomUUID()}`, sortOrder: id ? shown.find((b) => b.id === id)!.sortOrder : shown.length };
+      const row = { ...data, photo: data.photos[0] ?? "", id: id ?? `${LOCAL}${crypto.randomUUID()}`, sortOrder: id ? shown.find((b) => b.id === id)!.sortOrder : shown.length };
       put(row);
       setEditing(null);
       return { ok: true, data: row };
     }
-    const r = await send<BoatRow>(id ? "PATCH" : "POST", `/api/studio/boats${id ? `/${id}` : ""}`, data);
+    const r = await send<BoatRow>(id ? "PATCH" : "POST", `/api/studio/boats${id ? `/${id}` : ""}`, toSend(data));
     if (!r.ok) return r;
     put(r.data);
     setEditing(null);
@@ -220,6 +249,7 @@ export function BoatList({
   const remove = async (boat: BoatRow) => {
     const ask = { title: "Delete this boat?", confirm: "Yes, delete it", danger: true };
     if (local) {
+      if (!isLocal(boat.id)) return setBoats((all) => all.filter((b) => b.id !== boat.id)); // picked, not new: it stays where it was
       if (await confirmAction({ ...ask, text: `“${boat.name}” will not be added.` })) setBoats((all) => all.filter((b) => b.id !== boat.id));
       return;
     }
@@ -254,7 +284,7 @@ export function BoatList({
                   <p className="flex flex-wrap items-center gap-2 text-[0.9375rem] font-medium">
                     {b.name}
                     <Badge tone={TONE[b.status]}>{BOAT_STATUS_LABEL[b.status]}</Badge>
-                    {isLocal(b.id) && <Badge tone="calm">Added when you save</Badge>}
+                    {local && <Badge tone="calm">{isLocal(b.id) ? "Added when you save" : "Moved here when you save"}</Badge>}
                   </p>
                   <p className="mt-0.5 truncate text-[0.8125rem] text-(--mute)">{factsOf(b) || "No details yet"}</p>
                 </div>
@@ -266,12 +296,16 @@ export function BoatList({
                       </option>
                     ))}
                   </select>
-                  <button type="button" className={ICON_BTN} aria-label={`Move ${b.name} up`} disabled={busy || i === 0} onClick={() => move(i, i - 1)}>
-                    <Icon name="up" className="size-4" />
-                  </button>
-                  <button type="button" className={ICON_BTN} aria-label={`Move ${b.name} down`} disabled={busy || i === shown.length - 1} onClick={() => move(i, i + 1)}>
-                    <Icon name="down" className="size-4" />
-                  </button>
+                  {!only && (
+                    <>
+                      <button type="button" className={ICON_BTN} aria-label={`Move ${b.name} up`} disabled={busy || i === 0} onClick={() => move(i, i - 1)}>
+                        <Icon name="up" className="size-4" />
+                      </button>
+                      <button type="button" className={ICON_BTN} aria-label={`Move ${b.name} down`} disabled={busy || i === shown.length - 1} onClick={() => move(i, i + 1)}>
+                        <Icon name="down" className="size-4" />
+                      </button>
+                    </>
+                  )}
                   <button type="button" className={ICON_BTN} aria-label={`Edit ${b.name}`} onClick={() => open(b)}>
                     <Icon name="pen" className="size-4" />
                   </button>
@@ -283,12 +317,26 @@ export function BoatList({
             ))}
           </ul>
         ) : (
-          <p className="px-5 py-6 text-center text-[0.9375rem] text-(--mute)">No boats under {service.title || "this service"} yet.</p>
+          <p className="flex items-center justify-center gap-2.5 px-5 py-5 text-center text-[0.9375rem] text-(--mute)">
+            <Icon name="boat" className="size-5 opacity-60" />
+            {only ? `No ${BOAT_STATUS_LABEL[only].toLowerCase()} boats under ${service.title} now.` : choices ? "No boats yet. Choose one below, or add a new one." : `No boats under ${service.title || "this service"} yet.`}
+          </p>
         )}
       </div>
-      <button type="button" className={`${LINE} mt-3`} onClick={() => open()}>
-        <Icon name="plus" className="size-4" /> Add a boat
-      </button>
+      {!only && !choices && (
+        <button type="button" className={`${LINE} mt-3`} onClick={() => open()}>
+          <Icon name="plus" className="size-4" /> Add a boat
+        </button>
+      )}
+      {!only && choices && (
+        <BoatPicker
+          boats={choices.boats}
+          services={choices.services.filter((sv) => sv.slug !== service.slug)}
+          label={shown.length ? "Add another boat" : "Choose a boat"}
+          onPick={choices.onPick}
+          onNew={() => open()}
+        />
+      )}
       {editing && (
         <BoatForm
           initial={editing}
@@ -304,18 +352,201 @@ export function BoatList({
 
 // ── in the form of a service ────────────────────────────────────────────────
 
+// ── the picker: a dropdown of boats with photos, searchable ─────────────────
+
 /**
- * The boats of the service in its form. A saved service (`slug`): loaded and changed at once.
- * A new one: kept in `pending` and added by the service form once the service is saved.
+ * A button that opens a panel under it (in the page, so a window around it never cuts it off): a search box, the boats
+ * under their service with photo, details and status, and "Add a new boat". Arrow keys, Enter and Escape work.
+ */
+function BoatPicker({
+  boats,
+  services,
+  label,
+  onPick,
+  onNew,
+}: {
+  boats: BoatRow[];
+  services: Service[];
+  label: string;
+  onPick: (boat: BoatRow) => void;
+  onNew: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const id = useId();
+
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = services
+    .map((sv) => ({
+      service: sv,
+      boats: boats.filter((b) => b.serviceSlug === sv.slug && words.every((w) => `${b.name} ${factsOf(b)} ${sv.title}`.toLowerCase().includes(w))),
+    }))
+    .filter((g) => g.boats.length);
+  // every choice in order, the last one "Add a new boat"
+  const items: (BoatRow | "new")[] = [...groups.flatMap((g) => g.boats), "new"];
+  const at = Math.min(active, items.length - 1);
+
+  // closed by a click outside
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+
+  const show = () => {
+    setOpen(true);
+    setQ("");
+    setActive(0);
+    requestAnimationFrame(() => {
+      search.current?.focus();
+      box.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  };
+  const choose = (item: BoatRow | "new") => {
+    setOpen(false);
+    if (item === "new") onNew();
+    else onPick(item);
+  };
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((n) => (Math.min(n, items.length - 1) + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault(); // never sends the form of the service
+      choose(items[at]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation(); // closes the panel, not the window
+      setOpen(false);
+    }
+  };
+  const optionId = (i: number) => `${id}-o${i}`;
+  const placeOf = new Map(items.map((item, i) => [item === "new" ? "new" : item.id, i]));
+
+  return (
+    <div ref={box} className="mt-3">
+      <button
+        type="button"
+        onClick={() => (open ? setOpen(false) : show())}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className={`flex w-full items-center gap-3 rounded-[0.8rem] border bg-white px-4 py-3 text-left text-[0.9375rem] transition-colors ${
+          open ? "border-(--accent) shadow-[0_0_0_3px_#08757a1f]" : "border-[#06222b40] hover:border-(--accent)"
+        }`}
+      >
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#d3e9e7] text-[#08656b]">
+          <Icon name="plus" className="size-4" />
+        </span>
+        <span className="flex-1">
+          <span className="block font-medium">{label}</span>
+          <span className="block text-[0.8125rem] text-(--mute)">
+            {boats.length ? `${boats.length} boat${boats.length === 1 ? "" : "s"} in other services, or a new one` : "Add a new boat"}
+          </span>
+        </span>
+        <Icon name="chevron" className={`size-5 text-(--mute) transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+
+      {open && (
+        <div className="mt-2 overflow-hidden rounded-[0.9rem] border border-(--rule) bg-white shadow-[0_18px_40px_-20px_rgb(6_34_43/0.35)]">
+          <div className="relative border-b border-(--rule) p-2">
+            <Icon name="search" className="pointer-events-none absolute left-5 top-1/2 size-4 -translate-y-1/2 text-(--mute)" />
+            <input
+              ref={search}
+              type="search"
+              role="combobox"
+              aria-expanded
+              aria-controls={`${id}-list`}
+              aria-activedescendant={optionId(at)}
+              aria-label="Search boats"
+              placeholder="Search by name, size or service…"
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setActive(0);
+              }}
+              onKeyDown={keys}
+              className="h-10 w-full rounded-[0.6rem] bg-foam pl-9 pr-3 text-[0.9375rem] outline-none focus:bg-white focus:shadow-[0_0_0_2px_#08757a40]"
+            />
+          </div>
+          <ul id={`${id}-list`} role="listbox" aria-label="Boats" className="max-h-80 overflow-y-auto py-1">
+            {groups.map((g) => (
+              <li key={g.service.slug} role="presentation">
+                <p className="px-4 pb-1 pt-3 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-(--mute)">From {g.service.title}</p>
+                <ul role="group" aria-label={g.service.title}>
+                  {g.boats.map((b) => {
+                    const i = placeOf.get(b.id)!;
+                    return (
+                      <li
+                        key={b.id}
+                        id={optionId(i)}
+                        role="option"
+                        aria-selected={i === at}
+                        onMouseEnter={() => setActive(i)}
+                        onClick={() => choose(b)}
+                        className={`mx-1 flex cursor-pointer items-center gap-3 rounded-[0.6rem] px-3 py-2 ${i === at ? "bg-[#e6f2f1]" : ""}`}
+                      >
+                        <span className="relative grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-[0.45rem] bg-ink/8">
+                          {b.photo ? <Image src={b.photo} alt="" fill sizes="3.5rem" className="object-cover" /> : <Icon name="boat" className="size-5 text-(--mute)" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[0.9375rem] font-medium">{b.name}</span>
+                          <span className="block truncate text-[0.8125rem] text-(--mute)">{factsOf(b) || "No details yet"}</span>
+                        </span>
+                        <Badge tone={TONE[b.status]}>{BOAT_STATUS_LABEL[b.status]}</Badge>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            ))}
+            {!groups.length && (
+              <li role="presentation" className="px-4 py-5 text-center text-[0.875rem] text-(--mute)">
+                {boats.length ? `No boat matches “${q.trim()}”.` : "No other boats yet."}
+              </li>
+            )}
+            <li
+              id={optionId(items.length - 1)}
+              role="option"
+              aria-selected={at === items.length - 1}
+              onMouseEnter={() => setActive(items.length - 1)}
+              onClick={() => choose("new")}
+              className={`sticky bottom-0 mt-1 flex cursor-pointer items-center gap-3 border-t border-(--rule) bg-white px-4 py-3 text-[0.9375rem] font-medium text-(--accent) ${
+                at === items.length - 1 ? "bg-[#e6f2f1]!" : ""
+              }`}
+            >
+              <span className="grid size-8 place-items-center rounded-full border border-dashed border-(--accent)">
+                <Icon name="plus" className="size-4" />
+              </span>
+              Add a new boat
+            </li>
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The boats of the service in its form, with a dropdown to pick a boat of another service (it moves here) or add a new one.
+ * A saved service (`slug`): changed at once. A new one: kept in `pending` and saved by the service form afterwards.
  */
 export function BoatsField({
   slug,
   title,
+  services,
   pending,
   setPending,
 }: {
   slug: string | null;
   title: string;
+  /** every service, to name where a boat comes from */
+  services: Service[];
   pending: BoatRow[];
   setPending: (update: (all: BoatRow[]) => BoatRow[]) => void;
 }) {
@@ -323,9 +554,8 @@ export function BoatsField({
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!slug) return;
     let gone = false;
-    send<BoatRow[]>("GET", `/api/studio/boats?service=${encodeURIComponent(slug)}`).then((r) => {
+    send<BoatRow[]>("GET", "/api/studio/boats").then((r) => {
       if (gone) return;
       if (r.ok) setBoats(r.data);
       else setError(r.error);
@@ -333,10 +563,8 @@ export function BoatsField({
     return () => {
       gone = true;
     };
-  }, [slug]);
+  }, []);
 
-  if (!slug)
-    return <BoatList service={{ slug: "", title }} boats={pending} setBoats={setPending} local />;
   if (error) return <Note text={`The boats could not be loaded: ${error}`} bad />;
   if (!boats)
     return (
@@ -346,12 +574,47 @@ export function BoatsField({
         ))}
       </div>
     );
+
+  if (!slug) {
+    // a new service: picked boats wait in `pending` (with their own id) and move once it is saved
+    const picked = new Set(pending.map((p) => p.id));
+    return (
+      <BoatList
+        service={{ slug: "", title }}
+        boats={pending}
+        setBoats={setPending}
+        local
+        choices={{
+          boats: boats.filter((b) => !picked.has(b.id)),
+          services,
+          onPick: (b) => setPending((all) => [...all, { ...b, serviceSlug: "", sortOrder: all.length }]),
+        }}
+      />
+    );
+  }
+
+  const put = (update: (all: BoatRow[]) => BoatRow[]) => setBoats((all) => update(all ?? []));
+  const pick = async (boat: BoatRow) => {
+    const from = services.find((sv) => sv.slug === boat.serviceSlug)?.title ?? "its service";
+    const sure = await confirmAction({
+      title: `Move “${boat.name}” here?`,
+      text: `A boat belongs to one service: it will be taken out of ${from} and listed under ${title || "this service"}.`,
+      confirm: "Move it here",
+    });
+    if (!sure) return;
+    const sortOrder = boats.filter((b) => b.serviceSlug === slug).length;
+    const r = await send<BoatRow>("PATCH", `/api/studio/boats/${boat.id}`, { serviceSlug: slug, sortOrder });
+    if (!r.ok) return toast.error("Not moved", r.error);
+    put((all) => all.map((b) => (b.id === boat.id ? r.data : b)));
+    toast.success(`“${boat.name}” moved here`, `From ${from}.`);
+  };
   return (
     <BoatList
       service={{ slug, title }}
       boats={boats}
-      setBoats={(update) => setBoats((all) => update(all ?? []))}
-      onMoved={() => setBoats((all) => all)} // only one service here: a moved boat simply leaves the list
+      setBoats={put}
+      onMoved={() => {}} // moved to another service in its window: it simply leaves this list
+      choices={{ boats: boats.filter((b) => b.serviceSlug !== slug), services, onPick: pick }}
     />
   );
 }
@@ -359,9 +622,11 @@ export function BoatsField({
 /** After a new service is saved: its boats are added under it, in their order. Returns how many failed. */
 export async function addPendingBoats(slug: string, pending: BoatRow[]) {
   let failed = 0;
-  for (const b of [...pending].sort((x, y) => x.sortOrder - y.sortOrder)) {
-    const { name, description, photo, length, capacity, pricePerHour, status } = b; // not its local id and place
-    const r = await send("POST", "/api/studio/boats", { name, description, photo, length, capacity, pricePerHour, status, serviceSlug: slug });
+  for (const [i, b] of [...pending].sort((x, y) => x.sortOrder - y.sortOrder).entries()) {
+    const { name, description, photos, length, capacity, pricePerHour, status } = b; // not its local id
+    const data = { name, description, photos, length, capacity, pricePerHour, status, serviceSlug: slug };
+    // a boat picked from another service is moved here; a new one is added
+    const r = isLocal(b.id) ? await send("POST", "/api/studio/boats", data) : await send("PATCH", `/api/studio/boats/${b.id}`, { ...data, sortOrder: i });
     if (!r.ok) failed++;
   }
   return failed;

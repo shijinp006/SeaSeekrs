@@ -13,6 +13,7 @@ const ROW = {
   name: true,
   description: true,
   photo: true,
+  photos: true,
   length: true,
   capacity: true,
   pricePerHour: true,
@@ -26,6 +27,34 @@ const ORDER = [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }];
 export const listBoats = (service?: string): Promise<BoatRow[]> =>
   db.boat.findMany({ where: service ? { serviceSlug: service } : undefined, orderBy: [{ serviceSlug: "asc" }, ...ORDER], select: ROW });
 
+/** What a visitor sees of a boat. One saved before boats had several photos: its one photo. */
+const toPublic = ({ id, name, description, photo, photos, length, capacity, pricePerHour }: BoatRow): PublicBoat => ({
+  id,
+  name,
+  description,
+  photo,
+  photos: photos.length ? photos : photo ? [photo] : [],
+  length,
+  capacity,
+  pricePerHour,
+});
+
+/** The boats visitors may see, by service: for the list of services. Kept until a boat changes (refreshSite). */
+export async function availableBoatsByService(): Promise<Record<string, PublicBoat[]>> {
+  "use cache";
+  cacheTag(SITE_TAG);
+  try {
+    const rows = await db.boat.findMany({ where: { status: "AVAILABLE" }, orderBy: [{ serviceSlug: "asc" }, ...ORDER], select: ROW });
+    cacheLife(UNTIL_CHANGED);
+    const by: Record<string, PublicBoat[]> = {};
+    for (const row of rows) (by[row.serviceSlug] ??= []).push(toPublic(row));
+    return by;
+  } catch {
+    cacheLife({ stale: 300, revalidate: 60, expire: 60 * 60 });
+    return {};
+  }
+}
+
 /** The boats of a service that visitors may see and book. Kept with the pages until a boat changes (refreshSite). */
 export async function availableBoats(service: string): Promise<PublicBoat[]> {
   "use cache";
@@ -33,7 +62,7 @@ export async function availableBoats(service: string): Promise<PublicBoat[]> {
   try {
     const rows = await db.boat.findMany({ where: { serviceSlug: service, status: "AVAILABLE" }, orderBy: ORDER, select: ROW });
     cacheLife(UNTIL_CHANGED);
-    return rows.map(({ id, name, description, photo, length, capacity, pricePerHour }) => ({ id, name, description, photo, length, capacity, pricePerHour }));
+    return rows.map(toPublic);
   } catch {
     cacheLife({ stale: 300, revalidate: 60, expire: 60 * 60 }); // without a database: no boats, and look again soon
     return [];

@@ -1,8 +1,9 @@
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import type { Role } from "@/generated/prisma/client";
-import { defaultAlts } from "@/lib/studio/defaults";
+import { Prisma, type Role } from "@/generated/prisma/client";
+import { defaultAlts, defaults, type SectionKey } from "@/lib/studio/defaults";
+import { allSections } from "@/lib/studio/fields";
 import { db } from "./db";
 import { log } from "./log";
 import { hashPassword } from "./password";
@@ -42,8 +43,31 @@ async function firstUsers() {
   }
 }
 
+/**
+ * Every section of the website is kept in the database: one that is not there yet gets its starting text, once.
+ * The website then shows only what the database holds, and all of it can be changed in the studio.
+ * Nothing already saved is touched; a section saved as a draft only keeps its draft, on top of the starting text.
+ */
+async function starterSections() {
+  const rows = await db.entry.findMany({ select: { key: true, published: true } });
+  const have = new Map(rows.map((r) => [r.key, r.published !== null]));
+  const publishedAt = new Date();
+  const value = (key: string) => defaults[key as SectionKey] as Prisma.InputJsonValue;
+
+  const missing = allSections.filter((s) => !have.has(s.key));
+  if (missing.length)
+    await db.entry.createMany({ data: missing.map((s) => ({ key: s.key, published: value(s.key), updatedBy: "starting text", publishedAt })), skipDuplicates: true });
+
+  const draftOnly = allSections.filter((s) => have.get(s.key) === false);
+  for (const s of draftOnly)
+    await db.entry.updateMany({ where: { key: s.key, published: { equals: Prisma.DbNull } }, data: { published: value(s.key), publishedAt } });
+
+  if (missing.length || draftOnly.length) log.info({ added: missing.map((s) => s.key), underDrafts: draftOnly.map((s) => s.key) }, "starting text saved in the database");
+}
+
 export async function bootstrap() {
   await firstUsers();
+  await starterSections();
   await siteImages();
 }
 

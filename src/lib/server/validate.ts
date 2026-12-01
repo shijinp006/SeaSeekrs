@@ -146,7 +146,7 @@ export const boatSchema = z.strictObject({
   serviceSlug: z.string().trim().regex(/^[a-z0-9-]{1,80}$/, "Choose a service"),
   name: oneLine(120),
   description: plain(1000, true).default(""),
-  photo: imagePath(true).default(""),
+  photos: z.array(imagePath()).max(10, "At most 10 photos").default([]),
   length: oneLine(40, true).default(""),
   capacity: z.coerce.number().int("Whole number").min(0, "0 or more").max(500, "500 at most").default(0),
   pricePerHour: z.coerce.number().int("Whole number").min(0, "0 or more").max(1_000_000, "Too high").default(0),

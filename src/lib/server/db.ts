@@ -27,9 +27,14 @@ function pool() {
 
 const create = () => new PrismaClient({ adapter: new PrismaPg(pool()), transactionOptions: { maxWait: 8000, timeout: 15000 } });
 
-// One client across hot reloads. After `prisma generate` changed the models, or DATABASE_URL was changed in .env, a
-// running `next dev` would keep the old client: it is made again when what it was made for changes.
-const MODELS = `postgresql:${Object.values(Prisma.ModelName).join(",")}:${process.env.DATABASE_URL ?? ""}`;
+// One client across hot reloads. After `prisma generate` changed the models or their fields (a new column), or
+// DATABASE_URL was changed in .env, a running `next dev` would keep the old client, which does not know them
+// ("Unknown field"): it is made again when what it was made for changes.
+const fields = Object.entries(Prisma)
+  .filter(([name]) => name.endsWith("ScalarFieldEnum"))
+  .map(([name, list]) => `${name}=${Object.values(list as Record<string, string>).join(",")}`)
+  .join(";");
+const MODELS = `postgresql:${Object.values(Prisma.ModelName).join(",")}:${fields}:${process.env.DATABASE_URL ?? ""}`;
 const store = globalThis as unknown as { prisma?: PrismaClient; prismaModels?: string };
 if (store.prisma && store.prismaModels !== MODELS) {
   void store.prisma.$disconnect().catch(() => {});

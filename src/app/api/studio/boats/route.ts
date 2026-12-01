@@ -21,7 +21,7 @@ export const GET = route(
 export const POST = route(async (request, { user }) => {
   const data = await body(request, boatSchema);
   await checkService(data.serviceSlug);
-  const boat = await db.boat.create({ data: { ...data, sortOrder: await nextOrder(data.serviceSlug), updatedBy: user.email } });
+  const boat = await db.boat.create({ data: { ...data, photo: data.photos[0] ?? "", sortOrder: await nextOrder(data.serviceSlug), updatedBy: user.email } });
   log.info({ userId: user.id, boatId: boat.id, service: boat.serviceSlug }, "boat added");
   refreshSite();
   return boat;

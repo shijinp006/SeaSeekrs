@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import BookNow from "@/components/BookNow";
-import Gallery from "@/components/Gallery";
+import { BoatChoiceProvider, BoatChooser, ChosenBookNow, ChosenGallery } from "@/components/BoatChoice";
 import { fleetPhotos } from "@/lib/fleet";
 import { Check } from "@/components/Icons";
 import JsonLd from "@/components/JsonLd";
@@ -62,9 +61,10 @@ export default async function ServicePage({ params }: Props) {
   const { business } = site.content;
   // the yachts and the trips on board them open on the picture they had on the home page, and show only that boat
   const photos = fleetPhotos(service.slug, service.photos);
-  const alts = Object.fromEntries(photos.map((p) => [p, site.alts[p] ?? ""]));
   // the boats of this service that can be booked now; without any, the yachts as before
   const [boats, amenities] = await Promise.all([availableBoats(service.slug), amenitiesOf(service.amenities)]);
+  // alt text of the photos of the service and of its boats (the gallery shows the chosen boat's)
+  const alts = Object.fromEntries([...photos, ...boats.flatMap((b) => b.photos)].map((p) => [p, site.alts[p] ?? ""]));
   const yachts = boats.length ? boats.map((b) => b.name) : yachtsFor(service, site).map((y) => y.title);
   return (
     <>
@@ -83,9 +83,11 @@ export default async function ServicePage({ params }: Props) {
         <div data-after-hero>
           {/* the page opens on the service itself: room for the menu above */}
           <section data-tone="foam" className="pb-14 pt-28 md:pb-20 md:pt-36">
+            <BoatChoiceProvider boats={boats}>
             <div className="container-x grid gap-x-12 gap-y-10 lg:grid-cols-12">
               <div className="lg:col-span-7">
-                <Gallery aos="fade-up" morph={`service-${service.slug}`} first name={service.title} photos={photos} alts={alts} />
+                {/* the photos of the boat chosen on the right; without boats, of the service */}
+                <ChosenGallery aos="fade-up" morph={`service-${service.slug}`} first name={service.title} photos={photos} alts={alts} />
               </div>
               <div className="lg:col-span-5">
                 <h1 className="display t-section">{service.title}</h1>
@@ -96,18 +98,16 @@ export default async function ServicePage({ params }: Props) {
                   ))}
                 </div>
                 <Checks items={service.points} className="mt-7 space-y-3 border-t border-(--rule) pt-7" />
+                <BoatChooser />
                 <div className="mt-9 flex flex-wrap items-center gap-x-8 gap-y-4">
-                  <BookNow
-                    service={{ slug: service.slug, title: service.title }}
-                    yachts={yachts}
-                    chat={book(business, service.title)}
-                  />
+                  <ChosenBookNow service={{ slug: service.slug, title: service.title }} yachts={yachts} chat={book(business, service.title)} />
                   <a href={whatsapp(business)} {...out} className={LINK}>
                     Ask on WhatsApp
                   </a>
                 </div>
               </div>
             </div>
+            </BoatChoiceProvider>
           </section>
           <ServiceAmenities amenities={amenities} title={service.title} photo={photos[1] ?? photos[0]} />
           <ServiceBoats boats={boats} service={{ slug: service.slug, title: service.title }} chat={book(business, service.title)} alts={site.alts} />

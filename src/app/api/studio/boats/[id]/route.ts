@@ -17,7 +17,9 @@ export const PATCH = route<{ id: string }>(async (request, { user, params }) => 
   const id = idOf(params.id);
   const data = await body(request, boatPatchSchema);
   if (data.serviceSlug) await checkService(data.serviceSlug);
-  const boat = await db.boat.update({ where: { id }, data: { ...data, updatedBy: user.email } });
+  // the main photo is always the first of them
+  const photo = data.photos ? { photo: data.photos[0] ?? "" } : {};
+  const boat = await db.boat.update({ where: { id }, data: { ...data, ...photo, updatedBy: user.email } });
   log.info({ userId: user.id, boatId: id, status: data.status }, "boat changed");
   refreshSite();
   return boat;

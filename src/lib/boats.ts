@@ -26,7 +26,10 @@ export type BoatRow = {
   serviceSlug: string;
   name: string;
   description: string;
+  /** the main photo: the first of `photos` */
   photo: string;
+  /** every photo, the main one first */
+  photos: string[];
   length: string;
   capacity: number;
   pricePerHour: number;

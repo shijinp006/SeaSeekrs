@@ -147,7 +147,10 @@ model Boat {
   serviceSlug  String     @db.VarChar(80)
   name         String     @db.VarChar(120)
   description  String     @default("") @db.VarChar(1000)
+  /// the main photo: the first of `photos`, kept for lists and thumbnails
   photo        String     @default("") @db.VarChar(191)
+  /// every photo of the boat, the main one first
+  photos       String[]   @default([])
   /// e.g. 48 ft
   length       String     @default("") @db.VarChar(40)
   capacity     Int        @default(0)

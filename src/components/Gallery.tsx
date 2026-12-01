@@ -126,8 +126,14 @@ export default function Gallery({
           <p className="absolute bottom-4 left-4 rounded-xl bg-navy-deep/55 px-3 py-1.5 text-[0.8125rem] tabular-nums text-white backdrop-blur-sm">
             {at + 1} / {n}
           </p>
-          {/* a dot for each photo: the one shown is longer; a dot takes you to its photo */}
-          <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-navy-deep/45 px-3 py-2 backdrop-blur-sm" onPointerDown={(e) => e.stopPropagation()}>
+          {/* a dot for each photo: the one shown is longer; a dot takes you to its photo.
+              Each dot has a fixed click area of its own, larger than the dot and with no gap between them; the dot grows
+              inside it, so the dots never move under the mouse when the photo changes. */}
+          <div
+            className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-navy-deep/45 px-1.5 backdrop-blur-sm"
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+          >
             {photos.map((src, i) => (
               <button
                 key={src}
@@ -135,8 +141,15 @@ export default function Gallery({
                 aria-label={`Show photo ${i + 1} of ${name}`}
                 aria-current={i === at}
                 onClick={() => setAt(i)}
-                className={`h-2.5 rounded-full transition-[width,background-color] duration-500 ${i === at ? "w-7 bg-white" : "w-2.5 bg-white/50 hover:bg-white/85"}`}
-              />
+                className="group grid h-8 w-8 place-items-center rounded-full outline-offset-[-4px] focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <span
+                  aria-hidden
+                  className={`block h-2.5 rounded-full transition-[width,background-color] duration-500 ${
+                    i === at ? "w-6 bg-white" : "w-2.5 bg-white/50 group-hover:bg-white/90"
+                  }`}
+                />
+              </button>
             ))}
           </div>
           {/* how long until it moves on */}

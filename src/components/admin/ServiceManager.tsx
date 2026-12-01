@@ -412,12 +412,13 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
               </h3>
               <p className="mb-3 mt-0.5 text-[0.8125rem] text-(--mute)">
                 {editing.isNew
-                  ? "The boats of this service. They are added when you save the service."
-                  : "The boats of this service. Changes here are saved at once; only Available boats are on the website."}
+                  ? "Pick boats from the list, or add a new one. They are saved with the service."
+                  : "Pick boats from the list, or add a new one. Changes here are saved at once; only Available boats are on the website."}
               </p>
               <BoatsField
                 slug={editing.isNew ? null : String(items[editing.index].slug)}
                 title={String(editing.item.title || "")}
+                services={items.map((s) => ({ slug: String(s.slug), title: String(s.title) }))}
                 pending={pendingBoats}
                 setPending={setPendingBoats}
               />
