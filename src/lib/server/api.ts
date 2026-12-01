@@ -37,19 +37,28 @@ function failure(error: unknown) {
 
 type Ctx<P> = { params: Promise<P> };
 
-/** A studio route: signed-in users only (or one role), errors turned into JSON */
+/**
+ * A studio route: signed-in users only, errors turned into JSON. Two checks run before the handler, like middleware:
+ * 1. the proxy (src/proxy.ts) has verified the signed token of the cookie;
+ * 2. here the session is looked up in the database (signed out, turned off → 401) and the role is checked (→ 403).
+ * `role`: that role only. `roles`: any of these. Neither: every signed-in user.
+ */
 export function route<P = Record<string, never>>(
   handler: (request: Request, args: { user: SessionUser; params: P }) => Promise<unknown>,
-  { role, changes = true }: { role?: Role; /** false: nothing in the database is different afterwards */ changes?: boolean } = {},
+  {
+    role,
+    roles = role ? [role] : undefined,
+    changes = true,
+  }: { role?: Role; roles?: Role[]; /** false: nothing in the database is different afterwards */ changes?: boolean } = {},
 ) {
   return async (request: Request, ctx: Ctx<P>) => {
     try {
       const user = await getUser();
       if (!user) throw new ApiError(401, "Please sign in again");
       const what = { userId: user.id, method: request.method, path: new URL(request.url).pathname };
-      if (role && user.role !== role) {
+      if (roles && !roles.includes(user.role)) {
         log.warn(what, "not allowed");
-        throw new ApiError(403, role === "ADMIN" ? "Only an admin can do this" : "This is done in the SEO studio");
+        throw new ApiError(403, roles.length === 1 && roles[0] === "ADMIN" ? "Only an admin can do this" : "You are not allowed to do this");
       }
       const answer = (await handler(request, { user, params: await ctx.params })) ?? { ok: true };
       if (changes && request.method !== "GET") {

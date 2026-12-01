@@ -1,5 +1,7 @@
 import "server-only";
 import { z } from "zod";
+import { AMENITY_ICONS } from "@/lib/amenities";
+import { BOAT_STATUSES } from "@/lib/boats";
 import { HOURS, MAX_GUESTS, STATUSES } from "@/lib/booking";
 import type { Field, Section } from "@/lib/studio/fields";
 
@@ -19,6 +21,7 @@ const oneLine = (max: number, optional = false) => plain(max, optional).refine((
 const safeUrl = (s: string) =>
   /^#[\w-]+$/.test(s) || /^\/(?![/\\])[^\s\\]*$/.test(s) || (/^(https?:|mailto:|tel:)\S+$/i.test(s) && URL.canParse(s));
 
+const uuidLike = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const imagePath = (optional = false) => z.string().refine((s) => (optional && s === "") || IMAGE_PATH.test(s), "Choose an image");
 
 const slug = z
@@ -52,7 +55,8 @@ function fieldSchema(f: Field): z.ZodType {
     case "images":
       return items(f, imagePath());
     case "list": {
-      const list = items(f, objectSchema(f.of!));
+      // an optional list was added later: services saved before it have none
+      const list = f.optional ? items(f, objectSchema(f.of!)).default([]) : items(f, objectSchema(f.of!));
       if (!f.of!.some((x) => x.key === "slug")) return list;
       return list.superRefine((rows, ctx) => {
         const seen = new Set<unknown>();
@@ -62,6 +66,12 @@ function fieldSchema(f: Field): z.ZodType {
         });
       });
     }
+    case "amenities":
+      // the ids of amenities a service picked; anything else is dropped, so older saved values never break the section
+      return z.preprocess(
+        (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === "string" && uuidLike.test(x)))] : []),
+        z.array(z.string()).max(f.maxItems ?? 20, `At most ${f.maxItems ?? 20}`),
+      );
     // added later: text saved before that does not have them
     case "select":
       return z.enum(f.options!.map(([v]) => v)).default("");
@@ -119,6 +129,33 @@ export const userPatchSchema = z
   .refine((v) => Object.keys(v).length > 0, "Nothing to change");
 export const seedUserSchema = z.strictObject({ email, password });
 export const uuidSchema = z.uuid();
+
+/** An amenity a service can pick */
+export const amenitySchema = z.strictObject({
+  icon: z.enum(["", ...Object.keys(AMENITY_ICONS)] as [string, ...string[]]).default(""),
+  title: oneLine(40),
+  text: oneLine(120, true).default(""),
+});
+export const amenityPatchSchema = amenitySchema
+  .extend({ sortOrder: z.number().int().min(0).max(10_000) })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to change");
+
+/** A boat under a service */
+export const boatSchema = z.strictObject({
+  serviceSlug: z.string().trim().regex(/^[a-z0-9-]{1,80}$/, "Choose a service"),
+  name: oneLine(120),
+  description: plain(1000, true).default(""),
+  photo: imagePath(true).default(""),
+  length: oneLine(40, true).default(""),
+  capacity: z.coerce.number().int("Whole number").min(0, "0 or more").max(500, "500 at most").default(0),
+  pricePerHour: z.coerce.number().int("Whole number").min(0, "0 or more").max(1_000_000, "Too high").default(0),
+  status: z.enum(BOAT_STATUSES).default("AVAILABLE"),
+});
+export const boatPatchSchema = boatSchema
+  .extend({ sortOrder: z.number().int().min(0).max(10_000) })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to change");
 
 /** The booking form of a service */
 export const bookingSchema = z.strictObject({

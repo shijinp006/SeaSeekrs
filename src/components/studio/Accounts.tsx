@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { confirmAction, toast } from "@/lib/notify";
 import { send } from "@/lib/studio/client";
 import { Badge, CARD, DANGER, GOLD, INPUT, LINE, Modal, Note } from "./ui";
 
@@ -19,7 +20,7 @@ function Input({ label, error, hint, ...props }: { label: string; error?: string
 }
 
 /** Sends the fields of a form; shows what the server says about each */
-function useForm(method: string, url: string, onDone: () => void, extra: Record<string, string> = {}) {
+function useForm(method: string, url: string, onDone: () => void, extra: Record<string, string> = {}, success?: string) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,7 +32,9 @@ function useForm(method: string, url: string, onDone: () => void, extra: Record<
     setBusy(false);
     setErrors(r.ok ? {} : (r.fields ?? {}));
     setError(r.ok ? "" : r.error);
+    if (!r.ok && !r.fields) toast.error(url.endsWith("/login") ? "Sign-in failed" : "Not done", r.error);
     if (r.ok) {
+      if (success) toast.success(success);
       form.reset();
       onDone();
     }
@@ -55,7 +58,7 @@ export function LoginForm({ next, area }: { next: string; area: Role }) {
 
 export function PasswordForm() {
   const [done, setDone] = useState(false);
-  const f = useForm("PUT", "/api/studio/account/password", () => setDone(true));
+  const f = useForm("PUT", "/api/studio/account/password", () => setDone(true), {}, "Password changed");
   return (
     <form onSubmit={f.submit} className={`${CARD} max-w-lg space-y-5 p-5 sm:p-7`}>
       <Input label="Current password" name="current" type="password" autoComplete="current-password" required error={f.errors.current} />
@@ -77,10 +80,16 @@ const roleSelect = (props: React.SelectHTMLAttributes<HTMLSelectElement>) => (
 
 function NewUser({ onClose }: { onClose: () => void }) {
   const router = useRouter();
-  const f = useForm("POST", "/api/studio/users", () => {
-    onClose();
-    router.refresh();
-  });
+  const f = useForm(
+    "POST",
+    "/api/studio/users",
+    () => {
+      onClose();
+      router.refresh();
+    },
+    {},
+    "User added",
+  );
   return (
     <Modal title="Add a user" onClose={onClose}>
       <form onSubmit={f.submit} className="space-y-5">
@@ -101,7 +110,7 @@ function NewUser({ onClose }: { onClose: () => void }) {
 }
 
 function NewPassword({ account, onClose }: { account: Account; onClose: () => void }) {
-  const f = useForm("PATCH", `/api/studio/users/${account.id}`, onClose);
+  const f = useForm("PATCH", `/api/studio/users/${account.id}`, onClose, {}, `New password set for ${account.name}`);
   return (
     <Modal title={`New password for ${account.name}`} onClose={onClose}>
       <form onSubmit={f.submit} className="space-y-5">
@@ -121,10 +130,12 @@ export function UserList({ accounts, me }: { accounts: Account[]; me: string }) 
   const [resetting, setResetting] = useState<Account | null>(null);
   const [error, setError] = useState("");
 
-  const run = async (method: string, id: string, data?: unknown) => {
+  const run = async (method: string, id: string, data: unknown, success: string) => {
     const r = await send(method, `/api/studio/users/${id}`, data);
     setError(r.ok ? "" : r.error);
-    if (r.ok) router.refresh();
+    if (!r.ok) return toast.error("Not done", r.error);
+    toast.success(success);
+    router.refresh();
   };
 
   return (
@@ -169,7 +180,7 @@ export function UserList({ accounts, me }: { accounts: Account[]; me: string }) 
                   "aria-label": `Role of ${a.name}`,
                   value: a.role,
                   disabled: a.id === me,
-                  onChange: (e) => run("PATCH", a.id, { role: e.target.value }),
+                  onChange: (e) => run("PATCH", a.id, { role: e.target.value }, `${a.name} is now ${e.target.value === "ADMIN" ? "an admin" : "an SEO specialist"}`),
                 })}
               </div>
               <div className={`grid gap-2 sm:flex sm:flex-wrap ${a.id === me ? "grid-cols-1" : "grid-cols-3"}`}>
@@ -182,14 +193,30 @@ export function UserList({ accounts, me }: { accounts: Account[]; me: string }) 
                     <button
                       type="button"
                       className={`${LINE} max-sm:justify-center max-sm:px-2 max-sm:text-[0.8125rem]`}
-                      onClick={() => run("PATCH", a.id, { active: !a.active })}
+                      onClick={async () =>
+                        (!a.active ||
+                          (await confirmAction({
+                            title: `Turn off ${a.name}?`,
+                            text: "They are signed out and cannot sign in until the account is turned on again.",
+                            confirm: "Turn off",
+                            danger: true,
+                          }))) &&
+                        run("PATCH", a.id, { active: !a.active }, a.active ? `${a.name} turned off` : `${a.name} turned on`)
+                      }
                     >
                       {a.active ? "Turn off" : "Turn on"}
                     </button>
                     <button
                       type="button"
                       className={`${DANGER} max-sm:justify-center max-sm:px-2 max-sm:text-[0.8125rem]`}
-                      onClick={() => window.confirm(`Delete the account of ${a.name}? This cannot be undone.`) && run("DELETE", a.id)}
+                      onClick={async () =>
+                        (await confirmAction({
+                          title: "Delete this account?",
+                          text: `The account of ${a.name} will be deleted. This cannot be undone.`,
+                          confirm: "Yes, delete it",
+                          danger: true,
+                        })) && run("DELETE", a.id, undefined, `Account of ${a.name} deleted`)
+                      }
                     >
                       Delete
                     </button>

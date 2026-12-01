@@ -1,9 +1,10 @@
 // What can be edited in the SEO studio. The forms and the server-side validation are both built from this list.
 
+
 export type Field = {
   key: string;
   label: string;
-  type: "text" | "area" | "url" | "image" | "strings" | "images" | "list" | "select" | "check";
+  type: "text" | "area" | "url" | "image" | "strings" | "images" | "list" | "select" | "check" | "amenities";
   hint?: string;
   optional?: boolean;
   /** characters, for text and for each line of `strings` */
@@ -233,6 +234,14 @@ export const pages: Page[] = [
               area("summary", "Summary", { max: 300, hint: "On the card, and under the heading of its page." }),
               { key: "body", label: "Paragraphs", type: "strings", max: 1000, minItems: 1, maxItems: 8 },
               { key: "points", label: "Points", type: "strings", max: 100, minItems: 0, maxItems: 12 },
+              {
+                key: "amenities",
+                label: "Amenities",
+                type: "amenities",
+                optional: true,
+                maxItems: 12,
+                hint: "Pick what this service provides on board, from the list or a new one. Shown as cards on its page.",
+              },
               { key: "photos", label: "Photos", type: "images", minItems: 1, maxItems: 5, hint: "The first one is on the card." },
               text("yacht", "Yacht", { max: 60, optional: true, hint: "Part of a yacht's name, like 48 ft. Empty: every yacht." }),
               text("seoTitle", "Page title", { max: 120, optional: true, hint: "For Google. Empty: made from the name." }),

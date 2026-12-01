@@ -1,8 +1,10 @@
 "use client";
 
 import { useId, useState } from "react";
+import { confirmAction } from "@/lib/notify";
 import type { Field } from "@/lib/studio/fields";
 import { descriptionIssue, titleIssue } from "@/lib/studio/seo";
+import { AmenityPicker } from "./Amenities";
 import { ImageField } from "./ImagePicker";
 import Pager from "./Pager";
 import { Icon, ICON_BTN, INPUT, LABEL, LINE } from "./ui";
@@ -11,7 +13,7 @@ export type Value = Record<string, unknown>;
 export type Errors = Record<string, string>;
 
 const blank = (f: Field): unknown =>
-  f.type === "list" || f.type === "strings" || f.type === "images" ? [] : f.type === "check" ? false : "";
+  f.type === "list" || f.type === "strings" || f.type === "images" || f.type === "amenities" ? [] : f.type === "check" ? false : "";
 export const blankItem = (f: Field): Value => Object.fromEntries(f.of!.map((x) => [x.key, blank(x)]));
 const under = (errors: Errors, path: string) => Object.keys(errors).some((k) => k === path || k.startsWith(`${path}.`));
 const move = <T,>(list: T[], from: number, to: number) => {
@@ -95,6 +97,7 @@ export function FieldInput({
       {f.type === "strings" && <Strings field={f} value={value as string[]} onChange={onChange} errors={errors} path={path} />}
       {f.type === "images" && <Images field={f} value={value as string[]} onChange={onChange} errors={errors} path={path} />}
       {f.type === "list" && <List field={f} value={value as Value[]} onChange={onChange} errors={errors} path={path} />}
+      {f.type === "amenities" && <AmenityPicker value={(value as string[]) ?? []} onChange={onChange} max={f.maxItems ?? 20} />}
       {error && (
         <p id={`${id}-e`} className="mt-1.5 text-[0.8125rem] text-[#a52a2a]">
           {error}
@@ -241,9 +244,9 @@ function List({ field: f, value, onChange, errors, path }: Many<Value>) {
           setOpen((o) => (o === i ? to : o === to ? i : o));
           setShown(pageOf(to)); // follow it onto the next or previous page
         }}
-        onRemove={() => {
+        onRemove={async () => {
           const title = String(value[i][of[0].key] || `${f.item} ${i + 1}`);
-          if (!row && !window.confirm(`Delete “${title}”?`)) return;
+          if (!row && !(await confirmAction({ title: `Delete “${title}”?`, text: "It is gone once you save.", confirm: "Yes, delete it", danger: true }))) return;
           onChange(value.filter((_, n) => n !== i));
           setOpen(null);
         }}

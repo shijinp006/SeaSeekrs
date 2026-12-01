@@ -3,11 +3,14 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import Swal from "sweetalert2";
+import { Shimmer } from "@/components/Shimmer";
+import { alertBox, confirmAction, confirmAndRun, toast } from "@/lib/notify";
 import { blankItem, FieldInput, type Errors, type Value } from "@/components/studio/Fields";
 import { useMedia } from "@/components/studio/media";
+import { addPendingBoats, BoatsField } from "@/components/studio/Boats";
 import Pager from "@/components/studio/Pager";
-import { Badge, CARD, GOLD, Icon, ICON_BTN, INPUT, LINE, Modal, NAVY, Note } from "@/components/studio/ui";
+import type { BoatRow } from "@/lib/boats";
+import { Badge, CARD, GOLD, Icon, ICON_BTN, INPUT, LABEL, LINE, Modal, NAVY, Note } from "@/components/studio/ui";
 import { send } from "@/lib/studio/client";
 import type { Field } from "@/lib/studio/fields";
 
@@ -16,6 +19,8 @@ import type { Field } from "@/lib/studio/fields";
 
 const KEY = "services.items";
 const PER_PAGE = 6; // the same as the search API
+/** What Google shows: edited in the SEO studio only. The admin's saves keep the values as they are. */
+const SEO_ONLY = new Set(["seoTitle", "seoDescription"]);
 const WAIT = 350; // ms after the last key press before searching
 const TIMEOUT = 8000; // ms before a search is given up
 
@@ -32,19 +37,6 @@ function useDebounced<T>(value: T, ms: number) {
   return settled;
 }
 
-const toast = Swal.mixin({
-  toast: true,
-  position: "top-end",
-  showConfirmButton: false,
-  timer: 2600,
-  timerProgressBar: true,
-  didOpen: (el) => {
-    el.addEventListener("mouseenter", Swal.stopTimer);
-    el.addEventListener("mouseleave", Swal.resumeTimer);
-  },
-});
-const NAVY_BG = "var(--color-navy-deep)";
-const RED = "#a52a2a";
 
 /** yacht-rental from "Yacht Rental!" */
 const slugify = (s: string) =>
@@ -62,6 +54,21 @@ const photosOf = (item: Value) => [...new Set((item.photos as string[]).filter(B
 
 type Editing = { index: number; item: Value; isNew: boolean; slugTouched: boolean };
 
+/** The boats of a service, from the server */
+async function boatsOf(slug: string) {
+  const r = await send<BoatRow[]>("GET", `/api/studio/boats?service=${encodeURIComponent(slug)}`);
+  return r.ok ? r.data : [];
+}
+/** The address of a service changed: its boats follow it. Returns how many failed. */
+async function moveBoats(from: string, to: string) {
+  const results = await Promise.all((await boatsOf(from)).map((b) => send("PATCH", `/api/studio/boats/${b.id}`, { serviceSlug: to })));
+  return results.filter((r) => !r.ok).length;
+}
+/** A service was deleted: so are its boats */
+async function deleteBoats(slug: string) {
+  await Promise.all((await boatsOf(slug)).map((b) => send("DELETE", `/api/studio/boats/${b.id}`)));
+}
+
 export default function ServiceManager({ fields, initial }: { fields: Field[]; initial: Value }) {
   const router = useRouter();
   const media = useMedia();
@@ -75,6 +82,8 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  /** boats added in the form of a new service: added under it once it is saved */
+  const [pendingBoats, setPendingBoats] = useState<BoatRow[]>([]);
 
   // ── search, on the server ─────────────────────────────────────────────────
   // Typing waits until the keys stop (debounce); a newer search aborts the one still on its way, and a search that
@@ -126,13 +135,14 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
     return r;
   };
 
-  const fail = (error: string) => Swal.fire({ icon: "error", title: "Not saved", text: error, confirmButtonColor: NAVY_BG });
+  const fail = (error: string) => alertBox("error", "Not saved", error);
 
   // ── add and change ────────────────────────────────────────────────────────
 
   const open = (index: number | null) => {
     setErrors({});
     setProblem("");
+    setPendingBoats([]);
     setEditing(
       index === null
         ? { index: items.length, item: blankItem(list), isNew: true, slugTouched: false }
@@ -140,12 +150,14 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
     );
   };
 
-  const changed = editing !== null && JSON.stringify(editing.item) !== JSON.stringify(editing.isNew ? blankItem(list) : items[editing.index]);
+  const changed =
+    editing !== null && (JSON.stringify(editing.item) !== JSON.stringify(editing.isNew ? blankItem(list) : items[editing.index]) || pendingBoats.length > 0);
 
-  const close = () => {
+  const close = async () => {
     if (busy) return;
-    // a SweetAlert would open behind the window, so the browser's own question is used here
-    if (changed && !window.confirm("Close without saving? Your changes to this service will be lost.")) return;
+    // lib/notify opens the question inside the window, so it is not hidden behind it
+    if (changed && !(await confirmAction({ title: "Close without saving?", text: "Your changes to this service will be lost.", confirm: "Close", cancel: "Keep editing", danger: true })))
+      return;
     setEditing(null);
   };
 
@@ -181,38 +193,38 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
     const alts = media ? photosOf(item).filter((p) => media.typed[p] !== undefined && media.of(p) && media.typed[p].trim() !== media.of(p)!.alt) : [];
     for (const p of alts) await send("PATCH", `/api/studio/media/${media!.of(p)!.id}`, { alt: media!.typed[p] });
     if (alts.length) media!.forget(alts);
+    // its boats: those added in the form of a new service, or all of them when the address changed
+    let boatsFailed = 0;
+    if (isNew && pendingBoats.length) boatsFailed = await addPendingBoats(slug, pendingBoats);
+    const before = isNew ? slug : String(items[index].slug);
+    if (before !== slug) boatsFailed += await moveBoats(before, slug);
+    setPendingBoats([]);
     setBusy(false);
     setEditing(null);
     if (isNew) {
       setQuery("");
       setPage(Math.ceil(next.length / PER_PAGE)); // where the new one is
     }
-    toast.fire({ icon: "success", title: isNew ? `“${item.title}” added` : `“${item.title}” updated`, text: "It is on the website now." });
+    toast.success(isNew ? `“${item.title}” added` : `“${item.title}” updated`, "It is on the website now.");
+    if (boatsFailed) toast.warning(`${boatsFailed} boat${boatsFailed === 1 ? "" : "s"} not saved`, "Check them on the Boats page.");
   };
 
   // ── delete and order ──────────────────────────────────────────────────────
 
   const remove = async (index: number) => {
     const name = String(items[index].title || "this service");
-    const answer = await Swal.fire({
-      icon: "warning",
+    const done = await confirmAndRun({
       title: "Delete this service?",
-      text: `“${name}” and its page will be removed from the website. Old links to it will stop working.`,
-      showCancelButton: true,
-      confirmButtonText: "Yes, delete it",
-      cancelButtonText: "Cancel",
-      confirmButtonColor: RED,
-      reverseButtons: true,
-      focusCancel: true,
-      showLoaderOnConfirm: true,
-      allowOutsideClick: () => !Swal.isLoading(),
-      preConfirm: async () => {
+      text: `“${name}”, its page and its boats will be removed from the website. Old links to it will stop working.`,
+      confirm: "Yes, delete it",
+      danger: true,
+      run: async () => {
         const r = await publish(items.filter((_, i) => i !== index));
-        if (!r.ok) Swal.showValidationMessage(r.error);
-        return r.ok;
+        if (r.ok) await deleteBoats(String(items[index].slug)); // they would be under no service
+        return r;
       },
     });
-    if (answer.isConfirmed) toast.fire({ icon: "success", title: `“${name}” deleted` });
+    if (done) toast.success(`“${name}” deleted`);
   };
 
   const moveTo = async (index: number, to: number) => {
@@ -223,7 +235,7 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
     setBusy(false);
     if (!r.ok) return fail(r.error);
     if (Math.floor(to / PER_PAGE) + 1 !== shown) setPage(Math.floor(to / PER_PAGE) + 1); // follow it to the next page
-    toast.fire({ icon: "success", title: "Order saved" });
+    toast.success("Order saved");
   };
 
   // ── view ──────────────────────────────────────────────────────────────────
@@ -272,10 +284,10 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
           <ul className="divide-y divide-(--rule)" aria-hidden>
             {Array.from({ length: 4 }, (_, i) => (
               <li key={i} className="flex items-center gap-4 px-5 py-3.5">
-                <span className="h-16 w-24 animate-pulse rounded-[0.6rem] bg-foam" />
+                <Shimmer className="h-16 w-24 rounded-[0.6rem]" />
                 <span className="flex-1 space-y-2">
-                  <span className="block h-4 w-1/3 animate-pulse rounded bg-foam" />
-                  <span className="block h-3 w-2/3 animate-pulse rounded bg-foam" />
+                  <Shimmer className="h-4 w-1/3 rounded" />
+                  <Shimmer className="h-3 w-2/3 rounded" />
                 </span>
               </li>
             ))}
@@ -388,12 +400,28 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
         <Modal wide title={editing.isNew ? "Add a service" : `Edit “${String(items[editing.index].title)}”`} onClose={close}>
           <form onSubmit={save} className="space-y-6">
             <div className="grid gap-x-5 gap-y-6 sm:grid-cols-2">
-              {of.map((f) => (
+              {of.filter((f) => !SEO_ONLY.has(f.key)).map((f) => (
                 <div key={f.key} className={half(f) ? "" : "sm:col-span-2"}>
                   <FieldInput field={f} value={editing.item[f.key]} onChange={(v) => setField(f.key, v)} errors={errors} path={`${at}.${f.key}`} />
                 </div>
               ))}
             </div>
+            <section aria-labelledby="service-boats" className="border-t border-(--rule) pt-6">
+              <h3 id="service-boats" className={LABEL}>
+                Boats
+              </h3>
+              <p className="mb-3 mt-0.5 text-[0.8125rem] text-(--mute)">
+                {editing.isNew
+                  ? "The boats of this service. They are added when you save the service."
+                  : "The boats of this service. Changes here are saved at once; only Available boats are on the website."}
+              </p>
+              <BoatsField
+                slug={editing.isNew ? null : String(items[editing.index].slug)}
+                title={String(editing.item.title || "")}
+                pending={pendingBoats}
+                setPending={setPendingBoats}
+              />
+            </section>
             <div className="sticky -bottom-6 -mx-6 -mb-6 flex flex-wrap items-center gap-3 border-t border-(--rule) bg-white px-6 py-4">
               <Note text={problem} bad />
               <button type="button" className={`${LINE} ml-auto`} onClick={close} disabled={busy}>

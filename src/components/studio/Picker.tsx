@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { Loading, Shimmer } from "@/components/Shimmer";
+import { toast } from "@/lib/notify";
 import { send, upload, type MediaItem } from "@/lib/studio/client";
 import { GOLD, Icon, INPUT, Modal, Note } from "./ui";
 
@@ -30,8 +32,12 @@ export default function Picker({ onPick, onClose }: { onPick: (item: MediaItem) 
     setError("");
     const r = await upload(f);
     setBusy(false);
-    if (r.ok) onPick(r.data);
-    else setError(r.error);
+    if (!r.ok) {
+      setError(r.error);
+      return toast.error("Not uploaded", r.error);
+    }
+    toast.success("Picture uploaded");
+    onPick(r.data);
   };
 
   const q = query.trim().toLowerCase();
@@ -75,7 +81,16 @@ export default function Picker({ onPick, onClose }: { onPick: (item: MediaItem) 
           </li>
         ))}
       </ul>
-      {!items && !error && <Note text="Loading…" />}
+      {!items && !error && (
+        <Loading label="Loading the pictures" className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+          {Array.from({ length: 10 }, (_, i) => (
+            <span key={i} className="block">
+              <Shimmer className="aspect-[4/3] w-full rounded-[0.7rem]" />
+              <Shimmer className="mt-2 h-3 w-3/4 rounded" />
+            </span>
+          ))}
+        </Loading>
+      )}
       {shown?.length === 0 && <Note text="No picture matches." />}
     </Modal>
   );

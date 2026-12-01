@@ -10,7 +10,7 @@ const admin = { role: "ADMIN" as const };
 const committed = { isolationLevel: "ReadCommitted" as const };
 
 /** Changes to accounts wait for each other, so two of them cannot each take away what they think is not the last admin */
-const inTurn = (tx: Tx) => tx.$queryRaw`SELECT id FROM \`User\` WHERE role = 'ADMIN' ORDER BY id FOR UPDATE`;
+const inTurn = (tx: Tx) => tx.$queryRaw`SELECT id FROM "User" WHERE role = 'ADMIN' ORDER BY id FOR UPDATE`;
 
 async function find(tx: Tx, id: string) {
   const user = uuidSchema.safeParse(id).success ? await tx.user.findUnique({ where: { id } }) : null;

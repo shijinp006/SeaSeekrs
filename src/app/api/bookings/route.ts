@@ -7,7 +7,8 @@ import { log } from "@/lib/server/log";
 import { sameOrigin } from "@/lib/server/origin";
 import { publishedSite } from "@/lib/server/site";
 import { bookingSchema } from "@/lib/server/validate";
-import { getService, yachtsFor } from "@/lib/services";
+import { bookableNames } from "@/lib/server/boats";
+import { getService } from "@/lib/services";
 
 const MINUTE = 60 * 1000;
 const PER_QUARTER = 5;
@@ -27,7 +28,7 @@ export const POST = openRoute(async (request) => {
   const site = await publishedSite();
   const service = getService(site, data.service);
   if (!service) throw new ApiError(422, "This service is not offered any more");
-  if (data.yacht && !yachtsFor(service, site).some((y) => y.title === data.yacht))
+  if (data.yacht && !(await bookableNames(service, site)).includes(data.yacht))
     throw new ApiError(422, "Some fields need another look", { yacht: "Choose one from the list" });
   const today = dubaiDay(new Date());
   const last = dubaiDay(new Date(Date.now() + 366 * 24 * 60 * MINUTE));

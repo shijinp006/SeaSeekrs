@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 
 import type { PostData } from "@/lib/server/validate";
+import { confirmAction, toast } from "@/lib/notify";
 import { send } from "@/lib/studio/client";
 import { ImageField, Picker } from "./ImagePicker";
 import type { Look } from "./Preview";
@@ -94,9 +95,11 @@ export default function PostForm({
     setBusy(false);
     if (!r.ok) {
       setErrors(r.fields ?? {});
+      toast.error("Not saved", r.error);
       return setNote({ text: r.error, bad: true });
     }
     setErrors({});
+    toast.success("Saved as a draft", value.live ? "Confirm & Publish puts it on the website." : undefined);
     setSaved(value);
     setNote({ text: value.live ? "Saved as a draft. Confirm & Publish puts it on the website." : "Saved as a draft.", bad: false });
     setLook((l) => ({ ...l, version: l.version + 1 }));
@@ -105,13 +108,21 @@ export default function PostForm({
   };
 
   const remove = async () => {
-    if (!window.confirm(`Delete “${value.title}”${published ? " here and on the website" : ""}? This cannot be undone.`)) return;
+    const sure = await confirmAction({
+      title: "Delete this post?",
+      text: `“${value.title}” will be deleted${published ? " here and on the website" : ""}. This cannot be undone.`,
+      confirm: "Yes, delete it",
+      danger: true,
+    });
+    if (!sure) return;
     setBusy(true);
     const r = await send("DELETE", `/api/studio/posts/${id}`);
     if (!r.ok) {
       setBusy(false);
+      toast.error("Not deleted", r.error);
       return setNote({ text: r.error, bad: true });
     }
+    toast.success(`“${value.title}” deleted`);
     router.replace("/studio/blog");
     router.refresh();
   };

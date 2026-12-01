@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { confirmAction, toast } from "@/lib/notify";
 import { send, upload, type MediaItem } from "@/lib/studio/client";
 import { altIssue } from "@/lib/studio/seo";
 import { Badge, CARD, GOLD, Icon, ICON_BTN, INPUT, LINE, Note } from "./ui";
@@ -23,13 +24,20 @@ function Row({ item }: { item: Item }) {
     const r = await send("PATCH", `/api/studio/media/${item.id}`, { alt });
     setBusy(false);
     setNote(r.ok ? { text: "Saved as a draft", bad: false } : { text: r.fields?.alt ?? r.error, bad: true });
-    if (r.ok) router.refresh();
+    if (!r.ok) return toast.error("Not saved", r.fields?.alt ?? r.error);
+    toast.success("Alt text saved as a draft", "Confirm & Publish puts it on the website.");
+    router.refresh();
   };
   const remove = async () => {
-    if (!window.confirm(`Delete “${item.name}”? This cannot be undone.`)) return;
+    const sure = await confirmAction({ title: "Delete this picture?", text: `“${item.name}” will be deleted. This cannot be undone.`, confirm: "Yes, delete it", danger: true });
+    if (!sure) return;
     const r = await send("DELETE", `/api/studio/media/${item.id}`);
-    if (r.ok) router.refresh();
-    else setNote({ text: r.error, bad: true });
+    if (!r.ok) {
+      setNote({ text: r.error, bad: true });
+      return toast.error("Not deleted", r.error);
+    }
+    toast.success(`“${item.name}” deleted`);
+    router.refresh();
   };
 
   return (
@@ -89,8 +97,12 @@ export default function ImageList({ items }: { items: Item[] }) {
     const r = await upload(f);
     setBusy(false);
     if (file.current) file.current.value = "";
-    if (r.ok) router.refresh();
-    else setError(r.error);
+    if (!r.ok) {
+      setError(r.error);
+      return toast.error("Not uploaded", r.error);
+    }
+    toast.success("Picture uploaded", r.data.name);
+    router.refresh();
   };
 
   return (

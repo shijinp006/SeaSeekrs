@@ -13,6 +13,10 @@ import { book, whatsapp } from "@/lib/links";
 import { LINK } from "@/lib/motion";
 import { breadcrumbLd, pageMetadata, serviceLd } from "@/lib/server/seo";
 import { getSite, publishedSite } from "@/lib/server/site";
+import ServiceAmenities from "@/components/sections/ServiceAmenities";
+import ServiceBoats from "@/components/sections/ServiceBoats";
+import { amenitiesOf } from "@/lib/server/amenities";
+import { availableBoats } from "@/lib/server/boats";
 import { getService, servicesOf, yachtsFor } from "@/lib/services";
 
 // Waits for the service instead of streaming it in, so an unknown address answers with a real 404
@@ -59,6 +63,9 @@ export default async function ServicePage({ params }: Props) {
   // the yachts and the trips on board them open on the picture they had on the home page, and show only that boat
   const photos = fleetPhotos(service.slug, service.photos);
   const alts = Object.fromEntries(photos.map((p) => [p, site.alts[p] ?? ""]));
+  // the boats of this service that can be booked now; without any, the yachts as before
+  const [boats, amenities] = await Promise.all([availableBoats(service.slug), amenitiesOf(service.amenities)]);
+  const yachts = boats.length ? boats.map((b) => b.name) : yachtsFor(service, site).map((y) => y.title);
   return (
     <>
       <JsonLd
@@ -92,7 +99,7 @@ export default async function ServicePage({ params }: Props) {
                 <div className="mt-9 flex flex-wrap items-center gap-x-8 gap-y-4">
                   <BookNow
                     service={{ slug: service.slug, title: service.title }}
-                    yachts={yachtsFor(service, site).map((y) => y.title)}
+                    yachts={yachts}
                     chat={book(business, service.title)}
                   />
                   <a href={whatsapp(business)} {...out} className={LINK}>
@@ -102,7 +109,8 @@ export default async function ServicePage({ params }: Props) {
               </div>
             </div>
           </section>
-
+          <ServiceAmenities amenities={amenities} title={service.title} photo={photos[1] ?? photos[0]} />
+          <ServiceBoats boats={boats} service={{ slug: service.slug, title: service.title }} chat={book(business, service.title)} alts={site.alts} />
         </div>
       </main>
 </PageTransition>

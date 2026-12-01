@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import AdminTopBar from "@/components/admin/AdminTopBar";
 import Sidebar from "@/components/studio/Sidebar";
 import { countNewBookings } from "@/lib/server/bookings";
 import { requireUser } from "@/lib/server/session";
@@ -7,15 +8,18 @@ import { requireUser } from "@/lib/server/session";
 export const instant = false;
 export const metadata: Metadata = { title: { default: "Admin Panel", template: "%s | Admin Panel" }, robots: { index: false, follow: false } };
 
-/** The admin panel: for admins only. SEO specialists work in /studio. */
+/** The admin panel: for admins only. SEO specialists work in /studio. A dark frame (menu and top bar) around a light page. */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser("ADMIN");
   const newBookings = await countNewBookings();
   return (
-    <div data-tone="foam" data-studio className="min-h-svh bg-foam text-ink">
+    <div data-tone="foam" data-studio className="min-h-svh bg-navy-deep text-ink">
       <Sidebar user={user} newBookings={newBookings} />
-      <div className="lg:pl-64">
-        <main className="mx-auto max-w-[110rem] px-4 pb-20 pt-16 sm:px-6 lg:px-8 lg:pt-8 xl:px-10">{children}</main>
+      <div className="flex min-h-svh flex-col lg:pl-64">
+        <AdminTopBar name={user.name} newBookings={newBookings} />
+        <main className="flex-1 bg-foam lg:rounded-tl-[1.6rem]">
+          <div className="mx-auto max-w-[110rem] px-4 pb-20 pt-8 sm:px-6 lg:px-8 xl:px-10">{children}</div>
+        </main>
       </div>
     </div>
   );

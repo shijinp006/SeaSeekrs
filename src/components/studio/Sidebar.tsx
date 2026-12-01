@@ -18,6 +18,8 @@ const adminGroups = (newBookings: number): { title?: string; items: Item[] }[] =
       { href: "/admin", label: "Overview", icon: "gauge", exact: true },
       { href: "/admin/bookings", label: "Bookings", icon: "calendar", count: newBookings },
       { href: "/admin/services", label: "Services", icon: "wave" },
+      { href: "/admin/boats", label: "Boats", icon: "boat" },
+      { href: "/admin/amenities", label: "Amenities", icon: "check" },
     ],
   },
   {
@@ -42,6 +44,8 @@ const studioGroups = (): { title?: string; items: Item[] }[] => [
   {
     title: "Site",
     items: [
+      { href: "/studio/boats", label: "Boats", icon: "boat" },
+      { href: "/studio/amenities", label: "Amenities", icon: "check" },
       { href: "/studio/images", label: "Images & Alt Text", icon: "image" },
       { href: "/studio/business", label: "Business Info", icon: "store" },
       { href: "/studio/blog", label: "Blog posts", icon: "pen" },

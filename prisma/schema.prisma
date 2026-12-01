@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 enum Role {
@@ -130,4 +130,49 @@ model Booking {
   @@index([status, createdAt])
   @@index([createdAt])
   @@index([ip, createdAt])
+}
+
+enum BoatStatus {
+  AVAILABLE
+  BOOKED
+  MAINTENANCE
+  HIDDEN
+}
+
+/// A boat under a service (its category): Boat Rental has its boats, Yacht Rental its yachts.
+/// Visitors see the AVAILABLE ones on the page of that service. Admins and SEO specialists change them; it is live at once.
+model Boat {
+  id           String     @id @default(uuid()) @db.Char(36)
+  /// the service it belongs to (services.items[].slug)
+  serviceSlug  String     @db.VarChar(80)
+  name         String     @db.VarChar(120)
+  description  String     @default("") @db.VarChar(1000)
+  photo        String     @default("") @db.VarChar(191)
+  /// e.g. 48 ft
+  length       String     @default("") @db.VarChar(40)
+  capacity     Int        @default(0)
+  /// AED per hour; 0: ask
+  pricePerHour Int        @default(0)
+  status       BoatStatus @default(AVAILABLE)
+  sortOrder    Int        @default(0)
+  updatedBy    String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([serviceSlug, status, sortOrder])
+}
+
+/// What a service can provide on board (Luxury bathroom, Speaker…). Made once here; each service picks the ones it has.
+model Amenity {
+  id        String   @id @default(uuid()) @db.Char(36)
+  /// a key of AMENITY_ICONS (src/lib/amenities.tsx); "" is a tick
+  icon      String   @default("") @db.VarChar(30)
+  title     String   @db.VarChar(40)
+  text      String   @default("") @db.VarChar(120)
+  sortOrder Int      @default(0)
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sortOrder])
 }

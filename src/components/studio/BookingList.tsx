@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { STATUS_LABEL, STATUSES, type BookingStatus } from "@/lib/booking";
+import { confirmAction, toast } from "@/lib/notify";
 import { send } from "@/lib/studio/client";
 import { Badge, CARD, DANGER, INPUT, LABEL, LINE, Note } from "./ui";
 
@@ -42,12 +43,15 @@ function Booking({ b }: { b: BookingRow }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const run = async (method: string, data?: unknown) => {
+  const run = async (method: string, data: unknown, success: string) => {
     setBusy(true);
     const r = await send(method, `/api/studio/bookings/${b.id}`, data);
     setBusy(false);
-    setError(r.ok ? "" : (Object.values(r.fields ?? {})[0] ?? r.error));
-    if (r.ok) router.refresh();
+    const error = r.ok ? "" : (Object.values(r.fields ?? {})[0] ?? r.error);
+    setError(error);
+    if (!r.ok) return toast.error("Not saved", error);
+    toast.success(success);
+    router.refresh();
   };
 
   return (
@@ -66,7 +70,7 @@ function Booking({ b }: { b: BookingRow }) {
           aria-label={`Status of ${b.ref}`}
           value={b.status}
           disabled={busy}
-          onChange={(e) => run("PATCH", { status: e.target.value })}
+          onChange={(e) => run("PATCH", { status: e.target.value }, `${b.ref}: ${STATUS_LABEL[e.target.value as BookingStatus]}`)}
           className={`${INPUT} w-auto!`}
         >
           {STATUSES.map((s) => (
@@ -106,7 +110,7 @@ function Booking({ b }: { b: BookingRow }) {
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} className={`${INPUT} mt-1.5`} />
         </label>
         {note !== b.note && (
-          <button type="button" className={LINE} disabled={busy} onClick={() => run("PATCH", { note })}>
+          <button type="button" className={LINE} disabled={busy} onClick={() => run("PATCH", { note }, "Note saved")}>
             Save note
           </button>
         )}
@@ -123,7 +127,14 @@ function Booking({ b }: { b: BookingRow }) {
           type="button"
           className={DANGER}
           disabled={busy}
-          onClick={() => window.confirm(`Delete the booking ${b.ref} of ${b.name}? This cannot be undone.`) && run("DELETE")}
+          onClick={async () =>
+            (await confirmAction({
+              title: "Delete this booking?",
+              text: `The booking ${b.ref} of ${b.name} will be deleted. This cannot be undone.`,
+              confirm: "Yes, delete it",
+              danger: true,
+            })) && run("DELETE", undefined, `Booking ${b.ref} deleted`)
+          }
         >
           Delete
         </button>

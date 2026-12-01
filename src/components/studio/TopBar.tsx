@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Pending } from "@/lib/server/studio";
+import { confirmAction, toast } from "@/lib/notify";
 import { send } from "@/lib/studio/client";
 import { GOLD, Icon, ICON_BTN, LINE, Modal, Note } from "./ui";
 
@@ -23,16 +24,28 @@ export default function TopBar({ pending, last }: { pending: Pending[]; last: st
     setBusy(true);
     const r = await send("POST", "/api/studio/publish");
     setBusy(false);
-    if (!r.ok) return setError(r.error);
+    if (!r.ok) {
+      setError(r.error);
+      return toast.error("Not published", r.error);
+    }
     setOpen(false);
-    
+    toast.success(`${count} published`, "Visitors and Google see them now.");
     router.refresh();
   };
 
   const discard = async (p: Pending) => {
-    if (!window.confirm(`Throw away the draft of “${p.label}”?`)) return;
+    const sure = await confirmAction({
+      title: "Throw away this draft?",
+      text: `The draft of “${p.label}” will be lost. The website keeps what it shows now.`,
+      confirm: "Throw away",
+      danger: true,
+    });
+    if (!sure) return;
     const r = await send("DELETE", draftUrl(p));
-    if (!r.ok) return setError(r.error);
+    if (!r.ok) {
+      setError(r.error);
+      return toast.error("Not thrown away", r.error);
+    }
     window.location.reload(); // an open form may still hold the draft
   };
 

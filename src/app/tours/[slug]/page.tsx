@@ -14,7 +14,8 @@ import { book, whatsapp } from "@/lib/links";
 import { LINK } from "@/lib/motion";
 import { breadcrumbLd, pageMetadata } from "@/lib/server/seo";
 import { getSite, publishedSite } from "@/lib/server/site";
-import { getService, yachtsFor } from "@/lib/services";
+import { bookableNames } from "@/lib/server/boats";
+import { getService } from "@/lib/services";
 import { getTour, tourSlug, toursOf } from "@/lib/tours";
 
 // Waits for the tour instead of streaming it in, so an unknown address answers with a real 404
@@ -106,7 +107,7 @@ export default async function TourPage({ params }: Props) {
                   )}
                   <div className="mt-9 flex flex-wrap items-center gap-x-8 gap-y-4">
                     {service ? (
-                      <BookNow service={{ slug: service.slug, title }} yachts={yachtsFor(service, site).map((y) => y.title)} chat={book(business, title)} />
+                      <BookNow service={{ slug: service.slug, title }} yachts={await bookableNames(service, site)} chat={book(business, title)} />
                     ) : (
                       <a href={book(business, title)} {...out} className={LINK}>
                         Book on WhatsApp

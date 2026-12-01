@@ -14,7 +14,7 @@ import { postSchema, sectionSchema, type PostData } from "./validate";
 // nothing is asked again until something new is published (refreshSite). No page is made again on a timer.
 
 /** Every cached read of published content carries this tag; publishing expires it */
-const SITE_TAG = "site";
+export const SITE_TAG = "site";
 
 /** The next visitor gets the new text: the cached content is dropped, and the pages made from it */
 export function refreshSite() {

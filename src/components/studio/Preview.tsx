@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Loading, Shimmer, ShimmerText } from "@/components/Shimmer";
 import { send } from "@/lib/studio/client";
 import { Icon, LABEL } from "./ui";
 
@@ -119,10 +120,21 @@ export default function Preview({ path, device, look }: { path: string; device: 
             style={{ width: WIDTH[device], height: size.h / scale, transform: `scale(${scale})` }}
           />
         )}
-        {(loading || error) && (
+        {error ? (
           <p role="status" className="absolute inset-0 grid place-items-center bg-navy-deep p-6 text-center text-[0.875rem] text-white/75">
-            {error || "Loading the preview…"}
+            {error}
           </p>
+        ) : (
+          loading && (
+            // the outline of a page: a header band, a heading, a picture and some lines
+            <Loading label="Loading the preview" className="absolute inset-0 space-y-4 overflow-hidden bg-navy-deep p-5" data-tone="deep">
+              <Shimmer className="h-6 w-1/3 rounded" />
+              <Shimmer className="h-10 w-3/4 rounded-lg" />
+              <ShimmerText lines={2} className="max-w-md" />
+              <Shimmer className="aspect-[16/9] w-full rounded-[0.7rem]" />
+              <ShimmerText lines={3} />
+            </Loading>
+          )
         )}
       </div>
     </div>

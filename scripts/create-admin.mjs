@@ -4,7 +4,7 @@
 //   node scripts/create-admin.mjs <email> <password> [name]
 
 import { randomBytes, randomUUID, scrypt } from "node:crypto";
-import mariadb from "mariadb";
+import pg from "pg";
 
 process.loadEnvFile?.(".env");
 
@@ -25,27 +25,25 @@ const hash = (pw) =>
   });
 
 const url = new URL(process.env.DATABASE_URL);
-const hosted = url.searchParams.get("sslaccept") === "strict" || /[a-z].[a-z]/i.test(url.hostname);
-const conn = await mariadb.createConnection({
-  host: url.hostname,
-  port: Number(url.port || 3306),
-  user: decodeURIComponent(url.username),
-  password: decodeURIComponent(url.password),
-  database: url.pathname.slice(1),
-  ...(hosted ? { ssl: { minVersion: "TLSv1.2", rejectUnauthorized: true } } : { allowPublicKeyRetrieval: true }),
+// hosted (Neon, Supabase…): encrypted and checked, unless the URL says how with ?sslmode=
+const hosted = /[a-z].[a-z]/i.test(url.hostname);
+const conn = new pg.Client({
+  connectionString: url.toString(),
+  ...(!url.searchParams.has("sslmode") && { ssl: hosted ? { rejectUnauthorized: true } : false }),
 });
+await conn.connect();
 
 try {
   const lower = email.trim().toLowerCase();
   const passwordHash = await hash(password);
-  const [found] = await conn.query("SELECT id FROM User WHERE email = ?", [lower]);
+  const { rows: [found] } = await conn.query('SELECT id FROM "User" WHERE email = $1', [lower]);
   if (found) {
-    await conn.query("UPDATE User SET passwordHash = ?, role = 'ADMIN', active = 1, updatedAt = NOW(3) WHERE id = ?", [passwordHash, found.id]);
-    await conn.query("DELETE FROM Session WHERE userId = ?", [found.id]); // signed out everywhere
+    await conn.query(`UPDATE "User" SET "passwordHash" = $1, role = 'ADMIN', active = true, "updatedAt" = now() WHERE id = $2`, [passwordHash, found.id]);
+    await conn.query('DELETE FROM "Session" WHERE "userId" = $1', [found.id]); // signed out everywhere
     console.log(`Updated ${lower}: admin, active, new password`);
   } else {
     await conn.query(
-      "INSERT INTO User (id, email, name, passwordHash, role, active, createdAt, updatedAt) VALUES (?, ?, ?, ?, 'ADMIN', 1, NOW(3), NOW(3))",
+      `INSERT INTO "User" (id, email, name, "passwordHash", role, active, "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, 'ADMIN', true, now(), now())`,
       [randomUUID(), lower, name, passwordHash],
     );
     console.log(`Created admin ${lower}`);

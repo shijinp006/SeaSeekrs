@@ -49,7 +49,7 @@ export async function findBookings({ status, search, page }: { status?: BookingS
   const where: Prisma.BookingWhereInput = {
     status,
     OR: search
-      ? (["ref", "name", "email", "phone", "serviceTitle"] as const).map((key) => ({ [key]: { contains: search } }))
+      ? (["ref", "name", "email", "phone", "serviceTitle"] as const).map((key) => ({ [key]: { contains: search, mode: "insensitive" as const } }))
       : undefined,
   };
   const total = await db.booking.count({ where });

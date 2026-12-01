@@ -715,3 +715,131 @@ html:active-view-transition-type(new-page)::view-transition-new(root) {
   height: auto;
   border-radius: var(--radius-port);
 }
+
+/* ---- toasts and SweetAlert windows (lib/notify): the site's ivory, navy and gold; the studio's teal in /admin and /studio */
+.swal2-container {
+  z-index: 2147483000; /* above the header, the booking window and the studio's top bar */
+  font-family: var(--font-sans);
+}
+.swal2-container.swal2-backdrop-show {
+  background: rgb(8 19 32 / 0.62);
+}
+.ss-popup {
+  border-radius: 1.25rem;
+  background: #fff;
+  color: var(--color-ink);
+  box-shadow: 0 30px 80px -30px rgb(8 19 32 / 0.6);
+  padding: 1.75rem 1.5rem 1.5rem;
+}
+.ss-title {
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--color-ink);
+}
+html:has([data-studio]) .ss-title {
+  font-weight: 400;
+}
+.ss-text {
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: #5a5f67;
+}
+.ss-actions {
+  gap: 0.6rem;
+  margin-top: 1.4rem;
+}
+.ss-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  padding: 0.65rem 1.4rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+}
+.ss-btn:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+.ss-btn-confirm {
+  background: var(--color-navy-deep);
+  color: #fff;
+}
+.ss-btn-confirm:hover {
+  background: var(--color-navy);
+}
+.ss-btn-danger {
+  background: #a52a2a;
+  color: #fff;
+}
+.ss-btn-danger:hover {
+  background: #8a1f1f;
+}
+.ss-btn-cancel {
+  border: 1px solid rgb(23 32 42 / 0.18);
+  background: #fff;
+  color: var(--color-ink);
+}
+.ss-btn-cancel:hover {
+  border-color: var(--color-ink);
+}
+.ss-validation {
+  background: #fbeaea;
+  color: #8a1f1f;
+  font-size: 0.875rem;
+}
+.ss-toast.swal2-toast {
+  border-radius: 0.95rem;
+  padding: 0.85rem 1rem;
+  box-shadow: 0 18px 45px -18px rgb(8 19 32 / 0.45);
+  border: 1px solid rgb(23 32 42 / 0.08);
+  max-width: min(24rem, calc(100vw - 2rem));
+}
+.ss-toast .ss-toast-title {
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.ss-toast .ss-toast-text {
+  font-size: 0.8125rem;
+  color: #5a5f67;
+}
+.ss-toast .swal2-timer-progress-bar {
+  background: var(--color-gold);
+}
+
+/* ---- shimmer (components/Shimmer): a light that runs over the grey shapes while something loads */
+.shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: rgb(23 32 42 / 0.07);
+  isolation: isolate;
+}
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65) 50%, transparent);
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+[data-tone="deep"] .shimmer {
+  background-color: rgb(246 239 226 / 0.08);
+}
+[data-tone="deep"] .shimmer::after {
+  background: linear-gradient(90deg, transparent, rgb(246 239 226 / 0.12) 50%, transparent);
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer::after {
+    animation: none;
+  }
+}

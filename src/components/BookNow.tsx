@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { dubaiDay, HOURS, hoursLabel, MAX_GUESTS } from "@/lib/booking";
 import { BTN_GOLD, LINK } from "@/lib/motion";
+import { toast } from "@/lib/notify";
 
 type Props = {
   service: { slug: string; title: string };
@@ -11,6 +12,8 @@ type Props = {
   yachts: string[];
   /** the plain WhatsApp chat: without JavaScript, and when the booking cannot be kept */
   chat: string;
+  /** the yacht already chosen in the form: "Book this boat" */
+  chosen?: string;
   className?: string;
   children?: React.ReactNode;
 };
@@ -61,7 +64,7 @@ function Field({ label, name, errors, optional, wide, children }: { label: strin
   );
 }
 
-function BookingDialog({ service, yachts, chat, onClose }: Props & { onClose: () => void }) {
+function BookingDialog({ service, yachts, chat, chosen, onClose }: Props & { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
@@ -105,17 +108,20 @@ function BookingDialog({ service, yachts, chat, onClose }: Props & { onClose: ()
           tab.location.href = json.whatsapp;
         } else tab?.close();
         setDone(json);
+        toast.success("Booking received", `Your booking number is ${json.ref}.`);
         return;
       }
       tab?.close();
       const fields: Errors = json?.fields ?? {};
       setErrors(fields);
       setError(json?.error ?? "The booking could not be sent.");
+      toast.error("Booking not sent", Object.keys(fields).length ? "Some fields need another look." : (json?.error ?? "Please try again."));
       const first = Object.keys(fields).find((name) => form.elements.namedItem(name));
       if (first) (form.elements.namedItem(first) as HTMLElement).focus();
     } catch {
       tab?.close();
       setError("No connection. Check your internet and try again.");
+      toast.error("No connection", "Check your internet and try again.");
     } finally {
       setBusy(false);
     }
@@ -206,7 +212,7 @@ function BookingDialog({ service, yachts, chat, onClose }: Props & { onClose: ()
                 </Field>
                 {yachts.length > 0 && (
                   <Field label="Yacht" name="yacht" errors={errors} optional wide>
-                    <select {...field("yacht")} defaultValue={yachts.length === 1 ? yachts[0] : ""}>
+                    <select {...field("yacht")} defaultValue={chosen && yachts.includes(chosen) ? chosen : yachts.length === 1 ? yachts[0] : ""}>
                       <option value="">No preference</option>
                       {yachts.map((y) => (
                         <option key={y} value={y}>

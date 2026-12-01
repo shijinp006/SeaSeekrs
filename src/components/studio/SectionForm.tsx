@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "@/lib/notify";
 import { send } from "@/lib/studio/client";
 import type { Field, Section } from "@/lib/studio/fields";
 import { FieldInput, type Errors, type Value } from "./Fields";
@@ -74,6 +75,7 @@ export default function SectionForm({
       setBusy(false);
       setErrors(fields ?? {});
       setNote({ text: error, bad: true });
+      toast.error(`${section.label} not saved`, error);
     };
     if (changed) {
       const r = await send("PUT", `/api/studio/entries/${section.key}`, value);
@@ -90,6 +92,7 @@ export default function SectionForm({
       text: live ? "Saved. It is on the website now." : "Saved as a draft. See it in the preview; Confirm & Publish puts it on the website.",
       bad: false,
     });
+    toast.success(`${section.label} saved`, live ? "It is on the website now." : "Confirm & Publish puts it on the website.");
     router.refresh();
     onSaved?.();
   };

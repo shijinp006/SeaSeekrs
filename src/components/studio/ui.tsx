@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { confirmAction } from "@/lib/notify";
 import { ICON_BTN } from "./styles";
 
 export * from "./styles";
@@ -35,6 +36,7 @@ const paths = {
   refresh: "M20 11a8 8 0 0 0-14.5-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 4l1.5-2M20 20v-5h-5",
   calendar: "M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8M8.5 14.5h3",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+  boat: "M3 15h18l-2.5 4.5h-13zM6 15V10h8l3 5M10 10V4.5l4.5 5.5",
 };
 export type IconName = keyof typeof paths;
 
@@ -113,14 +115,19 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 // Several forms can be open on a page: they are asked about together, once
 const unsaved = new Set<symbol>();
 const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+let leaving = false; // the click is let through once the question was answered
 const onClick = (e: MouseEvent) => {
-      const a = (e.target as Element).closest?.("a[href]");
-      if (!a || a.getAttribute("target") === "_blank" || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (!window.confirm("Leave without saving your changes?")) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    };
+  const a = (e.target as Element).closest?.<HTMLAnchorElement>("a[href]");
+  if (leaving || !a || a.getAttribute("target") === "_blank" || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  confirmAction({ title: "Leave without saving?", text: "Your changes on this page will be lost.", confirm: "Leave", cancel: "Stay", danger: true }).then((yes) => {
+    if (!yes) return;
+    leaving = true;
+    a.click(); // the same link again, so Next.js still moves without reloading
+    leaving = false;
+  });
+};
 
 /** Asks before leaving with unsaved text */
 export function useLeaveGuard(dirty: boolean) {
