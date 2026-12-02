@@ -4,11 +4,12 @@ import { CARD, LINE } from "@/components/studio/styles";
 import { Badge, Icon, type IconName } from "@/components/studio/ui";
 import { BOAT_STATUS_LABEL, BOAT_STATUSES, type BoatStatus } from "@/lib/boats";
 import { STATUS_LABEL } from "@/lib/booking";
+import { countBoats } from "@/lib/server/boats";
 import { countBookings, latestBookings } from "@/lib/server/bookings";
-import { db } from "@/lib/server/db";
 import { bookingReport } from "@/lib/server/reports";
-import { requireUser } from "@/lib/server/session";
+import { withUser } from "@/lib/server/session";
 import { getSections } from "@/lib/server/studio";
+import { countActiveUsers } from "@/lib/server/users";
 
 export const instant = false;
 
@@ -39,15 +40,16 @@ function Card({ title, info, action, children, className = "" }: { title: string
 }
 
 export default async function AdminOverview() {
-  const user = await requireUser("ADMIN");
-  const [counts, bookings, sections, users, boats, report] = await Promise.all([
-    countBookings(),
-    latestBookings(),
-    getSections(),
-    db.user.count({ where: { active: true } }),
-    db.boat.groupBy({ by: ["status"], _count: { _all: true } }).catch(() => []),
-    bookingReport(),
-  ]);
+  const [user, [counts, bookings, sections, users, boats, report]] = await withUser("ADMIN", () =>
+    Promise.all([
+      countBookings(),
+      latestBookings(),
+      getSections(),
+      countActiveUsers(),
+      countBoats().catch(() => []),
+      bookingReport(),
+    ]),
+  );
   const fleet = Object.fromEntries(BOAT_STATUSES.map((s) => [s, boats.find((g) => g.status === s)?._count._all ?? 0])) as Record<BoatStatus, number>;
   const fleetTotal = Object.values(fleet).reduce((a, b) => a + b, 0);
   const stats: { label: string; value: number; icon: IconName; href: string; warn?: boolean }[] = [

@@ -5,7 +5,7 @@ import Rows from "@/components/studio/Rows";
 import { CARD, GOLD } from "@/components/studio/styles";
 import { Icon } from "@/components/studio/ui";
 
-import { requireUser } from "@/lib/server/session";
+import { withUser } from "@/lib/server/session";
 import { getStudioPosts, postDraft } from "@/lib/server/studio";
 import { seoIssues } from "@/lib/studio/seo";
 
@@ -13,8 +13,7 @@ export const instant = false;
 export const metadata: Metadata = { title: "Blog posts" };
 
 export default async function Posts() {
-  await requireUser("SEO");
-  const posts = await getStudioPosts();
+  const [, posts] = await withUser("SEO", getStudioPosts);
   return (
     <>
       <Heading title="Blog posts" text="Each post gets its own page, its own Google result and a place in the sitemap." />

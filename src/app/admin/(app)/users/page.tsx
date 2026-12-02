@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { UserList } from "@/components/studio/Accounts";
 import Heading from "@/components/studio/Heading";
 import Pager from "@/components/studio/Pager";
-import { db } from "@/lib/server/db";
-import { requireUser } from "@/lib/server/session";
+import { withUser } from "@/lib/server/session";
+import { usersPage } from "@/lib/server/users";
 
 export const instant = false;
 export const metadata: Metadata = { title: "Users" };
@@ -13,18 +13,10 @@ const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: 
 const href = (page: number) => (page > 1 ? `/admin/users?page=${page}` : "/admin/users");
 
 export default async function Users({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
-  const me = await requireUser("ADMIN");
   const asked = Number((await searchParams).page);
-  const total = await db.user.count();
-  const pages = Math.max(1, Math.ceil(total / PER_PAGE));
-  // past the last page (after a delete, say): the last one
-  const page = Math.min(pages, Number.isInteger(asked) && asked > 0 ? asked : 1);
-  const users = await db.user.findMany({
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    skip: (page - 1) * PER_PAGE,
-    take: PER_PAGE,
-    omit: { passwordHash: true },
-  });
+  const wanted = Number.isInteger(asked) && asked > 0 ? asked : 1;
+  // read while the session is checked; past the last page (after a delete, say): the last one
+  const [me, { total, pages, page, users }] = await withUser("ADMIN", () => usersPage(wanted, PER_PAGE));
   const first = (page - 1) * PER_PAGE + 1;
   return (
     <>

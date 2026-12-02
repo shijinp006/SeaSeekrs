@@ -6,7 +6,7 @@ import { Icon, type IconName } from "@/components/studio/ui";
 import { tours } from "@/lib/content";
 
 import { siteUrl } from "@/lib/server/site";
-import { requireUser } from "@/lib/server/session";
+import { withUser } from "@/lib/server/session";
 import { getMedia, getSections, getStudioPosts, postDraft } from "@/lib/server/studio";
 import type { SectionKey } from "@/lib/studio/defaults";
 import { pages } from "@/lib/studio/fields";
@@ -25,8 +25,7 @@ const tools = () => {
 };
 
 export default async function Overview() {
-  const user = await requireUser("SEO");
-  const [sections, all, posts] = await Promise.all([getSections(), getMedia(), getStudioPosts()]);
+  const [user, [sections, all, posts]] = await withUser("SEO", () => Promise.all([getSections(), getMedia(), getStudioPosts()]));
   const media = all.filter((m) => !m.decorative);
 
   const pageRows = pages.map((p) => {

@@ -5,6 +5,7 @@ import { ApiError, body, clientIp, openRoute } from "@/lib/server/api";
 import { db } from "@/lib/server/db";
 import { log } from "@/lib/server/log";
 import { sameOrigin } from "@/lib/server/origin";
+import { refreshBookings } from "@/lib/server/refresh";
 import { publishedSite } from "@/lib/server/site";
 import { bookingSchema } from "@/lib/server/validate";
 import { bookableNames } from "@/lib/server/boats";
@@ -47,6 +48,7 @@ export const POST = openRoute(async (request) => {
   const record = { ...rest, serviceSlug, serviceTitle: service.title, date: new Date(`${date}T00:00:00Z`), ip };
   const { ref, id } = await create(record);
   log.info({ bookingId: id, ref }, "booking received");
+  refreshBookings(); // the admin panel shows it on its next page
   const { business } = site.content;
   const text = bookingMessage(business.name, { ...rest, ref, date, serviceTitle: service.title });
   return { ref, whatsapp: `${whatsapp(business)}&text=${encodeURIComponent(text)}` };

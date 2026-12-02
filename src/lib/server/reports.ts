@@ -1,7 +1,10 @@
 import "server-only";
+import { cacheLife, cacheTag } from "next/cache";
 import { db } from "./db";
+import { BOOKINGS_TAG, STUDIO_TAG, UNTIL_CHANGED_OR_SOON } from "./refresh";
 
-// The numbers of the admin's overview, from the bookings. Read afresh each time, like the bookings themselves.
+// The numbers of the admin's overview, from the bookings. Kept like the bookings themselves: until one comes in or
+// changes, and five minutes at most (so a new month shows soon after it starts).
 
 const TZ = "Asia/Dubai";
 const monthKey = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit" }); // 2026-12
@@ -21,6 +24,9 @@ function lastMonths(n: number, now = new Date()) {
 }
 
 export async function bookingReport() {
+  "use cache";
+  cacheTag(STUDIO_TAG, BOOKINGS_TAG);
+  cacheLife(UNTIL_CHANGED_OR_SOON);
   const months = lastMonths(12);
   const since = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000); // a little over a year: every month above, whole
   const year = monthKey.format(new Date()).slice(0, 4);

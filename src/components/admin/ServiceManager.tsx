@@ -2,17 +2,18 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Shimmer } from "@/components/Shimmer";
+import { useEffect, useRef, useState } from "react";
 import { alertBox, confirmAction, confirmAndRun, toast } from "@/lib/notify";
 import { blankItem, FieldInput, type Errors, type Value } from "@/components/studio/Fields";
 import { useMedia } from "@/components/studio/media";
 import { addPendingBoats, BoatsField } from "@/components/studio/Boats";
+import { CARD_GRID, CardSkeleton, ItemCard } from "@/components/studio/ItemCard";
 import Pager from "@/components/studio/Pager";
 import type { BoatRow } from "@/lib/boats";
-import { Badge, CARD, GOLD, Icon, ICON_BTN, INPUT, LABEL, LINE, Modal, NAVY, Note } from "@/components/studio/ui";
+import { CARD, GOLD, Icon, ICON_BTN, INPUT, LABEL, LINE, Modal, NAVY, Note } from "@/components/studio/ui";
 import { send } from "@/lib/studio/client";
 import type { Field } from "@/lib/studio/fields";
+import { priceOf } from "@/lib/services";
 
 // The admin's list of services: a table to find, order and delete them, and a form in a window to add or change one.
 // Every change is put on the website at once (the admin's PUT publishes the whole list).
@@ -94,18 +95,34 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
   const q = useDebounced(query.trim(), WAIT);
   const asking = `${q}|${page}|${version}`;
 
+  // pages already asked for, by key: going back to one shows it at once; the pages next to the shown one are fetched
+  // ahead, so the arrows do not wait for the server either. Saving a change bumps `version`, which leaves them all behind.
+  const known = useRef(new Map<string, Found>());
+
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(TIMEOUT)]);
-    const params = new URLSearchParams({ page: String(page) });
-    if (q) params.set("q", q);
+    const keyOf = (n: number) => `${q}|${n}|${version}`;
+    const ask = async (n: number, on: AbortSignal) => {
+      const params = new URLSearchParams({ page: String(n) });
+      if (q) params.set("q", q);
+      const response = await fetch(`/api/studio/services?${params}`, { signal: on });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json?.error ?? "Search failed");
+      const result: Found = { key: keyOf(n), ...json };
+      known.current.set(result.key, result);
+      return result;
+    };
+    const ahead = (result: Found) => {
+      for (const n of [result.page + 1, result.page - 1])
+        if (n >= 1 && n <= result.pages && !known.current.has(keyOf(n))) ask(n, controller.signal).catch(() => {});
+    };
     (async () => {
       try {
-        const response = await fetch(`/api/studio/services?${params}`, { signal });
-        const json = await response.json();
-        if (!response.ok) throw new Error(json?.error ?? "Search failed");
-        setFound({ key: asking, ...json });
+        const result = known.current.get(asking) ?? (await ask(page, signal));
+        setFound({ ...result, key: asking });
         setSearchError(null);
+        ahead(result);
       } catch (error) {
         if (controller.signal.aborted) return; // a newer search took over: nothing to show
         const timedOut = error instanceof DOMException && error.name === "TimeoutError";
@@ -120,6 +137,8 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
   const failed = searchError?.key === asking ? searchError.text : "";
   const rows = found?.rows ?? [];
   const shown = found?.page ?? 1;
+  /** the page asked for is marked at once, before its services have come */
+  const marked = loading && !typing && found ? page : shown;
   const pages = found?.pages ?? 1;
   const from = (shown - 1) * PER_PAGE;
   const searching = q !== "";
@@ -241,7 +260,7 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
   // ── view ──────────────────────────────────────────────────────────────────
 
   const at = editing ? `items.${editing.index}` : "";
-  const half = (f: Field) => f.key === "title" || f.key === "slug" || f.key === "yacht";
+  const half = (f: Field) => ["title", "slug", "price", "priceUnit"].includes(f.key);
 
   return (
     <>
@@ -272,123 +291,97 @@ export default function ServiceManager({ fields, initial }: { fields: Field[]; i
         </button>
       </div>
 
-      <div className={`${CARD} overflow-hidden transition-opacity ${loading && found ? "opacity-60" : ""}`} aria-busy={loading}>
+      <div className={`transition-opacity ${loading && found ? "opacity-60" : ""}`} aria-busy={loading}>
         {failed ? (
-          <div className="flex flex-wrap items-center justify-center gap-3 p-8 text-center">
+          <div className={`${CARD} flex flex-wrap items-center justify-center gap-3 p-8 text-center`}>
             <Note text={failed} bad />
             <button type="button" className={LINE} onClick={() => setVersion((n) => n + 1)}>
               <Icon name="refresh" className="size-4" /> Try again
             </button>
           </div>
         ) : !found ? (
-          <ul className="divide-y divide-(--rule)" aria-hidden>
-            {Array.from({ length: 4 }, (_, i) => (
-              <li key={i} className="flex items-center gap-4 px-5 py-3.5">
-                <Shimmer className="h-16 w-24 rounded-[0.6rem]" />
-                <span className="flex-1 space-y-2">
-                  <Shimmer className="h-4 w-1/3 rounded" />
-                  <Shimmer className="h-3 w-2/3 rounded" />
-                </span>
-              </li>
-            ))}
-          </ul>
+          <CardSkeleton count={PER_PAGE} />
         ) : rows.length ? (
-          <ul className="divide-y divide-(--rule)">
+          <ul className={CARD_GRID}>
             {rows.map(({ item, index }) => {
               const photo = (item.photos as string[])[0];
-              // phones: picture and text on top, the buttons in a row of their own below; from sm on, one line
-              const labelled = "max-sm:flex max-sm:w-auto max-sm:gap-1.5 max-sm:border max-sm:border-(--rule) max-sm:px-3 max-sm:text-[0.8125rem] max-sm:font-medium";
+              const title = String(item.title) || "Untitled service";
+              const price = priceOf({ price: String(item.price ?? ""), priceUnit: String(item.priceUnit ?? "hour") });
               return (
-                <li
+                <ItemCard
                   key={`${index}-${item.slug}`}
-                  className="grid grid-cols-[5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 px-4 py-4 transition-colors hover:bg-foam/60 sm:flex sm:items-center sm:gap-4 sm:px-5 sm:py-3.5"
-                >
-                  <span className="hidden w-7 shrink-0 text-center text-[0.8125rem] tabular-nums text-(--mute) sm:block">{index + 1}</span>
-                  <button
-                    type="button"
-                    onClick={() => open(index)}
-                    className="relative h-16 w-20 shrink-0 overflow-hidden rounded-[0.6rem] bg-foam focus-visible:outline-2 focus-visible:outline-(--accent) sm:w-24"
-                    aria-label={`Edit ${item.title}`}
-                  >
-                    {photo ? (
-                      <Image src={photo} alt="" fill sizes="96px" className="object-cover" />
+                  title={title}
+                  onOpen={() => open(index)}
+                  number={index + 1}
+                  cover={
+                    photo ? (
+                      <Image src={photo} alt="" fill sizes="(min-width: 1280px) 22rem, (min-width: 640px) 45vw, 100vw" className="object-cover transition-[scale] duration-500 group-hover:scale-[1.03]" />
                     ) : (
-                      <Icon name="image" className="absolute inset-0 m-auto size-5 text-(--mute)" />
-                    )}
-                    <span className="absolute left-1 top-1 rounded-full bg-navy-deep/75 px-1.5 text-[0.6875rem] tabular-nums text-white sm:hidden">{index + 1}</span>
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <p className="flex min-w-0 items-center gap-2">
-                      <button type="button" onClick={() => open(index)} className="min-w-0 truncate text-left font-medium hover:text-(--accent)">
-                        {String(item.title) || "Untitled service"}
+                      <Icon name="image" className="absolute inset-0 m-auto size-6 text-(--mute)" />
+                    )
+                  }
+                  tags={
+                    price ? (
+                      <span className="rounded-full bg-white/90 px-2 py-0.5 text-[0.75rem] font-medium text-[#33424f]">
+                        {price.amount} {price.per}
+                      </span>
+                    ) : null
+                  }
+                  actions={
+                    <>
+                      {!searching && (
+                        <>
+                          <button type="button" className={ICON_BTN} disabled={busy || index === 0} onClick={() => moveTo(index, index - 1)} aria-label={`Move ${title} earlier`} title="Move earlier">
+                            <Icon name="arrow" className="size-4 rotate-180" />
+                          </button>
+                          <button
+                            type="button"
+                            className={ICON_BTN}
+                            disabled={busy || index === items.length - 1}
+                            onClick={() => moveTo(index, index + 1)}
+                            aria-label={`Move ${title} later`}
+                            title="Move later"
+                          >
+                            <Icon name="arrow" className="size-4" />
+                          </button>
+                        </>
+                      )}
+                      <button type="button" className={`${ICON_BTN} ml-auto`} onClick={() => open(index)} aria-label={`Edit ${title}`} title="Edit">
+                        <Icon name="pen" className="size-4" />
                       </button>
-                      {item.yacht ? (
-                        <span className="shrink-0 whitespace-nowrap">
-                          <Badge tone="calm">{String(item.yacht)}</Badge>
-                        </span>
-                      ) : null}
-                    </p>
-                    <p className="mt-0.5 line-clamp-2 text-[0.875rem] leading-snug text-(--mute) sm:line-clamp-1">{String(item.summary)}</p>
-                    <a
-                      href={`/services/${item.slug}`}
-                      target="_blank"
-                      className="mt-0.5 flex max-w-full items-center gap-1 text-[0.8125rem] text-(--accent) underline-offset-4 hover:underline"
-                    >
-                      <span className="truncate">/services/{String(item.slug)}</span> <Icon name="link" className="size-3 shrink-0" />
-                    </a>
-                  </div>
-                  <div className="col-span-2 flex items-center gap-1 border-t border-(--rule) pt-3 sm:shrink-0 sm:gap-0.5 sm:border-0 sm:pt-0">
-                    {!searching && (
-                      <>
-                        <button type="button" className={ICON_BTN} disabled={busy || index === 0} onClick={() => moveTo(index, index - 1)} aria-label={`Move ${item.title} up`} title="Move up">
-                          <Icon name="up" className="size-4" />
-                        </button>
-                        <button
-                          type="button"
-                          className={ICON_BTN}
-                          disabled={busy || index === items.length - 1}
-                          onClick={() => moveTo(index, index + 1)}
-                          aria-label={`Move ${item.title} down`}
-                          title="Move down"
-                        >
-                          <Icon name="down" className="size-4" />
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      className={`${ICON_BTN} ${labelled} max-sm:ml-auto max-sm:text-ink`}
-                      onClick={() => open(index)}
-                      aria-label={`Edit ${item.title}`}
-                      title="Edit"
-                    >
-                      <Icon name="pen" className="size-4" />
-                      <span className="sm:hidden">Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`${ICON_BTN} ${labelled} max-sm:border-[#a52a2a]/30 max-sm:text-[#a52a2a] hover:bg-[#a52a2a]/10! hover:text-[#a52a2a]!`}
-                      disabled={busy || items.length <= (list.minItems ?? 0)}
-                      onClick={() => remove(index)}
-                      aria-label={`Delete ${item.title}`}
-                      title="Delete"
-                    >
-                      <Icon name="trash" className="size-4" />
-                      <span className="sm:hidden">Delete</span>
-                    </button>
-                  </div>
-                </li>
+                      <button
+                        type="button"
+                        className={`${ICON_BTN} hover:bg-[#a52a2a]/10! hover:text-[#a52a2a]!`}
+                        disabled={busy || items.length <= (list.minItems ?? 0)}
+                        onClick={() => remove(index)}
+                        aria-label={`Delete ${title}`}
+                        title="Delete"
+                      >
+                        <Icon name="trash" className="size-4" />
+                      </button>
+                    </>
+                  }
+                >
+                  <p className="mt-1 line-clamp-2 text-[0.8125rem] leading-snug text-(--mute)">{String(item.summary)}</p>
+                  <a
+                    href={`/services/${item.slug}`}
+                    target="_blank"
+                    className="mt-1.5 flex max-w-full items-center gap-1 text-[0.8125rem] text-(--accent) underline-offset-4 hover:underline"
+                  >
+                    <span className="truncate">/services/{String(item.slug)}</span> <Icon name="link" className="size-3 shrink-0" />
+                  </a>
+                </ItemCard>
               );
             })}
           </ul>
         ) : (
-          <p className="p-8 text-center text-(--mute)">{searching ? "No service matches your search." : "No services yet."}</p>
+          <p className={`${CARD} p-8 text-center text-(--mute)`}>{searching ? "No service matches your search." : "No services yet."}</p>
         )}
       </div>
 
       {found && !failed && (
         <Pager
-          page={shown}
+          page={marked}
           pages={pages}
           onPage={setPage}
           label="Pages of services"

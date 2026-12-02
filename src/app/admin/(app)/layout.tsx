@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import AdminTopBar from "@/components/admin/AdminTopBar";
 import Sidebar from "@/components/studio/Sidebar";
 import { countNewBookings } from "@/lib/server/bookings";
-import { requireUser } from "@/lib/server/session";
+import { withUser } from "@/lib/server/session";
 
 // Every page here depends on who is signed in: wait for the session instead of streaming around it
 export const instant = false;
@@ -10,8 +10,8 @@ export const metadata: Metadata = { title: { default: "Admin Panel", template: "
 
 /** The admin panel: for admins only. SEO specialists work in /studio. A dark frame (menu and top bar) around a light page. */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser("ADMIN");
-  const newBookings = await countNewBookings();
+  // the count is read while the session is checked: one round trip to the database, not two
+  const [user, newBookings] = await withUser("ADMIN", countNewBookings);
   return (
     <div data-tone="foam" data-studio className="min-h-svh bg-navy-deep text-ink">
       <Sidebar user={user} newBookings={newBookings} />

@@ -1,16 +1,18 @@
 "use client";
 
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { STATUS_LABEL, STATUSES, type BookingStatus } from "@/lib/booking";
 import { confirmAction, toast } from "@/lib/notify";
 import { send } from "@/lib/studio/client";
-import { Badge, CARD, DANGER, INPUT, LABEL, LINE, Note } from "./ui";
+import { Icon, ICON_BTN, INPUT, LINE, Note, type IconName } from "./ui";
 
 export type BookingRow = {
   id: string;
   ref: string;
   service: string;
+  serviceSlug: string;
   yacht: string;
   name: string;
   email: string;
@@ -24,20 +26,31 @@ export type BookingRow = {
   received: string;
   /** the customer's number, digits only, for a WhatsApp chat */
   chat: string;
+  /** the cover of the card: the boat or service booked (the Bookings page adds it) */
+  photo?: string;
 };
 
-const TONE = { NEW: "warn", CONFIRMED: "good", DONE: "calm", CANCELLED: "calm" } as const;
+/** The colour of the status on the cover */
+const PILL: Record<BookingStatus, string> = {
+  NEW: "bg-[#f3b229] text-[#3a2a00]",
+  CONFIRMED: "bg-[#2c9a68] text-white",
+  DONE: "bg-white/90 text-[#33424f]",
+  CANCELLED: "bg-[#a52a2a] text-white",
+};
 
-function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+/** A small action: an icon and a word */
+const SMALL = "inline-flex items-center gap-1.5 rounded-[0.45rem] border border-(--rule) px-3 py-1.5 text-[0.8125rem] font-medium transition-colors hover:border-(--accent) hover:text-(--accent)";
+
+function Fact({ icon, children }: { icon: IconName; children: React.ReactNode }) {
   return (
-    <div className="min-w-0">
-      <dt className={LABEL}>{label}</dt>
-      <dd className="mt-1 break-words text-[0.9375rem]">{children}</dd>
-    </div>
+    <li className="flex min-w-0 items-start gap-2">
+      <Icon name={icon} className="mt-0.5 size-4 shrink-0 text-(--mute)" />
+      <span className="min-w-0 break-words">{children}</span>
+    </li>
   );
 }
 
-function Booking({ b }: { b: BookingRow }) {
+function Booking({ b, onDelete }: { b: BookingRow; onDelete?: (id: string) => void }) {
   const router = useRouter();
   const [note, setNote] = useState(b.note);
   const [busy, setBusy] = useState(false);
@@ -54,105 +67,130 @@ function Booking({ b }: { b: BookingRow }) {
     router.refresh();
   };
 
+  /** off the list at once; the server is told after, and the list comes back from it if that fails */
+  const remove = async () => {
+    onDelete?.(b.id);
+    const r = await send("DELETE", `/api/studio/bookings/${b.id}`);
+    if (r.ok) toast.success(`Booking ${b.ref} deleted`);
+    else toast.error("Not deleted", r.error);
+    router.refresh(); // the counts on the tabs, and the next booking moving up from the next page
+  };
+
   return (
-    <li id={b.ref} className={`${CARD} p-5 sm:p-6 ${b.status === "CANCELLED" ? "opacity-65" : ""}`}>
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-2.5">
-            <span className="text-[1.0625rem] font-medium">{b.name}</span>
-            <Badge tone={TONE[b.status]}>{STATUS_LABEL[b.status]}</Badge>
-          </p>
-          <p className="mt-1 text-[0.875rem] text-(--mute)">
-            {b.ref}, received {b.received}
-          </p>
+    <li
+      id={b.ref}
+      className={`flex flex-col overflow-hidden rounded-[1.1rem] border border-(--rule) bg-white shadow-[0_12px_30px_-24px_rgb(23_32_42/0.5)] ${b.status === "CANCELLED" ? "opacity-65" : ""}`}
+    >
+      {/* the cover: the boat or service booked, with its name and the status */}
+      <div className="relative aspect-[16/9] bg-[#0c1a2a]">
+        {b.photo && <Image src={b.photo} alt="" fill sizes="(min-width: 1280px) 24rem, (min-width: 768px) 45vw, 100vw" className="object-cover" />}
+        <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-[#0c1a2a]/85 via-[#0c1a2a]/20 to-transparent" />
+        <span className={`absolute right-3 top-3 rounded-full px-2.5 py-1 text-[0.75rem] font-semibold ${PILL[b.status]}`}>{STATUS_LABEL[b.status]}</span>
+        <div className="absolute inset-x-0 bottom-0 p-4 text-white">
+          <p className="truncate font-medium leading-snug">{b.service}</p>
+          {b.yacht && <p className="truncate text-[0.8125rem] text-white/80">{b.yacht}</p>}
         </div>
-        <select
-          aria-label={`Status of ${b.ref}`}
-          value={b.status}
-          disabled={busy}
-          onChange={(e) => run("PATCH", { status: e.target.value }, `${b.ref}: ${STATUS_LABEL[e.target.value as BookingStatus]}`)}
-          className={`${INPUT} w-auto!`}
-        >
-          {STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {STATUS_LABEL[s]}
-            </option>
-          ))}
-        </select>
       </div>
 
-      <dl className="mt-5 grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Detail label="Service">
-          {b.service}
-          {b.yacht && <span className="block text-[0.875rem] text-(--mute)">{b.yacht}</span>}
-        </Detail>
-        <Detail label="When">
-          {b.when}
-          <span className="block text-[0.875rem] text-(--mute)">{b.duration}</span>
-        </Detail>
-        <Detail label="Guests">{b.guests}</Detail>
-        <Detail label="Contact">
-          {b.phone}
-          <span className="block text-[0.875rem] text-(--mute)">{b.email}</span>
-        </Detail>
-        {b.message && (
-          <div className="sm:col-span-2 xl:col-span-4">
-            <Detail label="Message">
-              <span className="whitespace-pre-line">{b.message}</span>
-            </Detail>
+      <div className="flex flex-1 flex-col p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-[1rem] font-semibold">{b.name}</p>
+            <p className="mt-0.5 text-[0.75rem] text-(--mute)">
+              {b.ref} · {b.received}
+            </p>
           </div>
-        )}
-      </dl>
-
-      <div className="mt-5 flex flex-wrap items-end gap-3 border-t border-(--rule) pt-5">
-        <label className="block min-w-56 flex-1">
-          <span className={LABEL}>Note for the crew</span>
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} className={`${INPUT} mt-1.5`} />
-        </label>
-        {note !== b.note && (
-          <button type="button" className={LINE} disabled={busy} onClick={() => run("PATCH", { note }, "Note saved")}>
-            Save note
-          </button>
-        )}
-        <a href={`https://wa.me/${b.chat}`} target="_blank" rel="noopener noreferrer" className={LINE}>
-          WhatsApp
-        </a>
-        <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className={LINE}>
-          Call
-        </a>
-        <a href={`mailto:${b.email}?subject=${encodeURIComponent(`Your booking ${b.ref}`)}`} className={LINE}>
-          Email
-        </a>
-        <button
-          type="button"
-          className={DANGER}
-          disabled={busy}
-          onClick={async () =>
-            (await confirmAction({
-              title: "Delete this booking?",
-              text: `The booking ${b.ref} of ${b.name} will be deleted. This cannot be undone.`,
-              confirm: "Yes, delete it",
-              danger: true,
-            })) && run("DELETE", undefined, `Booking ${b.ref} deleted`)
-          }
-        >
-          Delete
-        </button>
-      </div>
-      {error && (
-        <div className="mt-3">
-          <Note text={error} bad />
+          <select
+            aria-label={`Status of ${b.ref}`}
+            value={b.status}
+            disabled={busy}
+            onChange={(e) => run("PATCH", { status: e.target.value }, `${b.ref}: ${STATUS_LABEL[e.target.value as BookingStatus]}`)}
+            className={`${INPUT} w-auto! py-1.5! text-[0.8125rem]!`}
+          >
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABEL[s]}
+              </option>
+            ))}
+          </select>
         </div>
-      )}
+
+        <ul className="mt-3 space-y-1.5 text-[0.875rem]">
+          <Fact icon="calendar">
+            {b.when} <span className="text-(--mute)">· {b.duration}</span>
+          </Fact>
+          <Fact icon="users">
+            {b.guests} {b.guests === 1 ? "guest" : "guests"}
+          </Fact>
+          <Fact icon="phone">
+            {b.phone} {b.email && <span className="block truncate text-(--mute)">{b.email}</span>}
+          </Fact>
+        </ul>
+
+        {b.message && <p className="mt-3 line-clamp-3 whitespace-pre-line rounded-[0.6rem] bg-ink/4 px-3 py-2 text-[0.8125rem] text-(--mute)">{b.message}</p>}
+
+        <div className="mt-auto pt-4">
+          <div className="flex gap-2">
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={1000}
+              placeholder="Note for the crew"
+              aria-label={`Note for the crew, ${b.ref}`}
+              className={`${INPUT} py-1.5! text-[0.8125rem]!`}
+            />
+            {note !== b.note && (
+              <button type="button" className={`${LINE} shrink-0 py-1.5! text-[0.8125rem]!`} disabled={busy} onClick={() => run("PATCH", { note }, "Note saved")}>
+                Save
+              </button>
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-(--rule) pt-3">
+            <a href={`https://wa.me/${b.chat}`} target="_blank" rel="noopener noreferrer" className={SMALL}>
+              WhatsApp
+            </a>
+            <a href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} className={SMALL}>
+              <Icon name="phone" className="size-3.5" /> Call
+            </a>
+            {b.email && (
+              <a href={`mailto:${b.email}?subject=${encodeURIComponent(`Your booking ${b.ref}`)}`} className={SMALL}>
+                Email
+              </a>
+            )}
+            <button
+              type="button"
+              className={`${ICON_BTN} ml-auto text-[#a52a2a]`}
+              aria-label={`Delete booking ${b.ref}`}
+              title="Delete"
+              disabled={busy}
+              onClick={async () =>
+                (await confirmAction({
+                  title: "Delete this booking?",
+                  text: `The booking ${b.ref} of ${b.name} will be deleted. This cannot be undone.`,
+                  confirm: "Yes, delete it",
+                  danger: true,
+                })) && remove()
+              }
+            >
+              <Icon name="trash" className="size-4" />
+            </button>
+          </div>
+          {error && (
+            <div className="mt-3">
+              <Note text={error} bad />
+            </div>
+          )}
+        </div>
+      </div>
     </li>
   );
 }
 
-export default function BookingList({ rows }: { rows: BookingRow[] }) {
+export default function BookingList({ rows, onDelete }: { rows: BookingRow[]; onDelete?: (id: string) => void }) {
   return (
-    <ul className="space-y-4">
+    <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
       {rows.map((b) => (
-        <Booking key={b.id} b={b} />
+        <Booking key={b.id} b={b} onDelete={onDelete} />
       ))}
     </ul>
   );

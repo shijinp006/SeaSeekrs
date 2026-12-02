@@ -91,6 +91,36 @@ html {
   background: var(--color-navy-deep);
 }
 
+/* Slim scrollbars, on the website and in the admin: the page and every box that scrolls.
+   Chrome, Edge and Safari take the ::-webkit-scrollbar rules (8px). Chrome and Edge ignore those as soon as
+   scrollbar-width or scrollbar-color is set, so the standard properties are given to Firefox only. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+/* mid-grey: seen on the navy behind the page as well as on the light boxes of the admin */
+::-webkit-scrollbar-thumb {
+  background: rgb(128 142 154 / 0.6);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(128 142 154 / 0.9);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+@supports (-moz-appearance: none) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(128 142 154 / 0.6) transparent;
+  }
+}
+
 /* Never scroll sideways. `clip` (not `hidden`) keeps position: fixed / sticky and the pins working. */
 html,
 body {
@@ -595,6 +625,14 @@ html:has([data-studio]) .display {
 }
 
 /* ---- from page to page: the old one steps back, the new one rises; the picture of a service goes along */
+/*
+ * While it plays (about 1.5 s), the browser lays the animation over the whole page and clicks land on it, not on the
+ * page: "Next page" clicked again soon did nothing. The clicks go through to the new page underneath instead.
+ */
+/* written with :root: the CSS compiler drops a bare ::view-transition */
+:root::view-transition {
+  pointer-events: none;
+}
 ::view-transition-group(*),
 ::view-transition-old(*),
 ::view-transition-new(*) {
@@ -723,6 +761,34 @@ html:active-view-transition-type(new-page)::view-transition-new(root) {
 }
 .swal2-container.swal2-backdrop-show {
   background: rgb(8 19 32 / 0.62);
+}
+/*
+ * Questions fade in where they are, without SweetAlert's pop (grow to 1.05, then back) and its moving icons. Inside a
+ * form window (a <dialog>) Chrome could leave a frame of that pop on the screen: a larger ghost of the question behind
+ * it, and the backdrop not darkened. Toasts keep their slide.
+ */
+.swal2-container:has(> .swal2-modal) {
+  transition: none;
+}
+.swal2-popup.swal2-modal.swal2-show {
+  animation: ss-question-in 0.14s ease-out;
+}
+.swal2-popup.swal2-modal.swal2-hide {
+  animation: ss-question-out 0.1s ease-in forwards;
+}
+.swal2-popup.swal2-modal .swal2-icon,
+.swal2-popup.swal2-modal .swal2-icon * {
+  animation: none !important;
+}
+@keyframes ss-question-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ss-question-out {
+  to {
+    opacity: 0;
+  }
 }
 .ss-popup {
   border-radius: 1.25rem;

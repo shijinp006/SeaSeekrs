@@ -43,7 +43,13 @@ function fieldSchema(f: Field): z.ZodType {
       if (f.key === "slug") return slug;
       return f.key === "focus"
         ? oneLine(20, true).refine((s) => !s || /^\d{1,3}% \d{1,3}%$/.test(s), "Write it like 54% 55%")
-        : f.key === "highlight" ? oneLine(f.max ?? 160, true).default("") : oneLine(f.max ?? 160, f.optional);
+        : f.key === "highlight" ? oneLine(f.max ?? 160, true).default("")
+        : f.key === "price" // added later: services saved before have none
+          ? oneLine(f.max ?? 12, true)
+              .refine((s) => !s || /^\d{1,7}$/.test(s.replace(/[,\s]/g, "")), "A number only, like 450")
+              .transform((s) => s.replace(/[,\s]/g, ""))
+              .default("")
+          : oneLine(f.max ?? 160, f.optional);
     case "area":
       return plain(f.max ?? 1200, f.optional);
     case "url":
@@ -74,13 +80,26 @@ function fieldSchema(f: Field): z.ZodType {
       );
     // added later: text saved before that does not have them
     case "select":
-      return z.enum(f.options!.map(([v]) => v)).default("");
+      return z.enum(f.options!.map(([v]) => v)).default(f.options![0][0]);
     case "check":
       return z.boolean().default(false);
   }
 }
 
-const objectSchema = (fields: Field[]) => z.strictObject(Object.fromEntries(fields.map((f) => [f.key, fieldSchema(f)])));
+/**
+ * Fields taken out of a form. Text saved before still has them: they are dropped when it is read or saved, so the
+ * section stays valid (strict about every other unknown key) instead of falling back to the starting text.
+ */
+const RETIRED = new Set(["yacht"]); // services: the yacht a service was on, replaced by its own boats
+
+const objectSchema = (fields: Field[]) => {
+  const known = new Set(fields.map((f) => f.key));
+  const strict = z.strictObject(Object.fromEntries(fields.map((f) => [f.key, fieldSchema(f)])));
+  return z.preprocess(
+    (v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => known.has(k) || !RETIRED.has(k))) : v),
+    strict,
+  );
+};
 
 /** Email, WhatsApp and phone numbers are checked more closely than plain text */
 function businessSchema(section: Section) {
@@ -162,7 +181,8 @@ export const bookingSchema = z.strictObject({
   service: slug,
   yacht: oneLine(191, true).default(""),
   name: oneLine(80),
-  email,
+  // not asked in the form any more: the crew answers on WhatsApp. A page opened before may still send one.
+  email: z.union([z.literal(""), email]).default(""),
   phone: oneLine(30).refine((s) => /^\+?[\d\s().-]+$/.test(s) && /^\d{7,15}$/.test(s.replace(/\D/g, "")), "Not a valid phone number"),
   date: z.iso.date("Choose a day"),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose a time"),

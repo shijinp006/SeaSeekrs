@@ -2,13 +2,19 @@ import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import type { AmenityRow } from "@/lib/amenities";
 import { db } from "./db";
-import { SITE_TAG, UNTIL_CHANGED } from "./site";
+import { STUDIO_TAG } from "./refresh";
+import { RETRY, SITE_TAG, UNTIL_CHANGED } from "./site";
 
 const ROW = { id: true, icon: true, title: true, text: true, sortOrder: true } as const;
 const ORDER = [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }];
 
 /** Every amenity, for the admin panel and the studio */
-export const listAmenities = (): Promise<AmenityRow[]> => db.amenity.findMany({ orderBy: ORDER, select: ROW });
+export async function listAmenities(): Promise<AmenityRow[]> {
+  "use cache";
+  cacheTag(STUDIO_TAG); // every change to an amenity goes through the panel, which drops it
+  cacheLife(UNTIL_CHANGED);
+  return db.amenity.findMany({ orderBy: ORDER, select: ROW });
+}
 
 /** Every amenity for the website, kept until one changes (refreshSite) */
 async function publishedAmenities(): Promise<AmenityRow[]> {
@@ -19,7 +25,7 @@ async function publishedAmenities(): Promise<AmenityRow[]> {
     cacheLife(UNTIL_CHANGED);
     return rows;
   } catch {
-    cacheLife({ stale: 300, revalidate: 60, expire: 60 * 60 }); // no table or no database: none, and look again soon
+    cacheLife(RETRY); // no table or no database: none, and look again soon
     return [];
   }
 }

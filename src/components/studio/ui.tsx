@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { confirmAction } from "@/lib/notify";
+import { confirmAction, isAsking } from "@/lib/notify";
 import { ICON_BTN } from "./styles";
 
 export * from "./styles";
@@ -95,8 +95,20 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
       ref={ref}
       data-tone="foam"
       aria-label={title}
-      onClose={onClose}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      // the browser closed it by itself (Esc pressed again quickly): it stays open until the parent removes it, so the
+      // question about unsaved changes has a window to sit in, and "Keep editing" finds the form where it was
+      onClose={() => {
+        const dialog = ref.current;
+        if (dialog?.isConnected && !dialog.open) dialog.showModal();
+        if (!isAsking()) onClose();
+      }}
+      // Esc: the window asks first (unsaved changes) instead of closing at once, and while a question is open the
+      // key is the question's own ("Keep editing"), not a second "Close?"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!isAsking()) onClose();
+      }}
+      onClick={(e) => e.target === e.currentTarget && !isAsking() && onClose()}
       className={`m-auto max-h-[86svh] w-[calc(100vw-2rem)] overflow-hidden rounded-[1.3rem] bg-white p-0 text-ink shadow-2xl backdrop:bg-navy-deep/70 ${wide ? "max-w-5xl" : "max-w-lg"}`}
     >
       <div className="flex max-h-[86svh] flex-col">

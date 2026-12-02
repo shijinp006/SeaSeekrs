@@ -47,6 +47,14 @@ const list = (key: string, label: string, item: string, of: Field[], more: Parti
 
 const options = (key: string, label: string, choices: [string, string][], hint: string): Field => ({ key, label, type: "select", options: choices, hint });
 
+/** What the price of a service is for: stored value, and how it reads after the price ("AED 450 per hour") */
+export const PRICE_UNITS: [string, string][] = [
+  ["hour", "per hour"],
+  ["person", "per person"],
+  ["trip", "per trip"],
+  ["day", "per day"],
+];
+
 /** Every tag a text may have */
 const TAGS = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "div"].map((t): [string, string] => [t, t === "p" ? "P (paragraph)" : t === "div" ? "Div (no meaning)" : t.toUpperCase()]);
 const tags = (key: string, label: string, original: string, hint = "Read by Google. Does not change how it looks.") =>
@@ -243,7 +251,8 @@ export const pages: Page[] = [
                 hint: "Pick what this service provides on board, from the list or a new one. Shown as cards on its page.",
               },
               { key: "photos", label: "Photos", type: "images", minItems: 1, maxItems: 5, hint: "The first one is on the card." },
-              text("yacht", "Yacht", { max: 60, optional: true, hint: "Part of a yacht's name, like 48 ft. Empty: every yacht." }),
+              text("price", "Price (AED)", { max: 12, optional: true, hint: "A number, like 450. Empty: no price is shown, visitors ask for it." }),
+              options("priceUnit", "Price unit", PRICE_UNITS, "What the price is for: AED 450 per hour."),
               text("seoTitle", "Page title", { max: 120, optional: true, hint: "For Google. Empty: made from the name." }),
               area("seoDescription", "Meta description", { max: 320, optional: true, hint: "For Google. Empty: made from the summary." }),
             ],

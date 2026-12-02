@@ -25,8 +25,12 @@ export function refreshSite() {
 const YEAR = 365 * 24 * 60 * 60;
 /** Until it is published again */
 export const UNTIL_CHANGED = { stale: 300, revalidate: YEAR, expire: 10 * YEAR };
-/** Without a database (a build, an outage) the site shows its starting text and looks again a minute later */
-const RETRY = { stale: 300, revalidate: 60, expire: 60 * 60 };
+/**
+ * Without a database (a build, an outage, Neon waking up) the site shows its starting text, and only for a moment: the
+ * starting text lists services the website may no longer have (their pages answer 404), so it is dropped after a
+ * minute at most and the database is asked again.
+ */
+export const RETRY = { stale: 30, revalidate: 15, expire: 60 };
 
 export type Site = {
   content: Sections;
@@ -70,7 +74,12 @@ export async function publishedSite(): Promise<Site> {
   "use cache";
   cacheTag(SITE_TAG);
   try {
-    const site = await readSite(false);
+    // a database that was asleep (Neon) may miss the first connection: one more try before the starting text
+    const site = await readSite(false).catch(async (first) => {
+      log.warn({ err: first }, "database not reachable: trying again");
+      await new Promise((done) => setTimeout(done, 1500));
+      return readSite(false);
+    });
     cacheLife(UNTIL_CHANGED);
     return site;
   } catch (error) {

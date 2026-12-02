@@ -3,7 +3,7 @@ import BoatManager from "@/components/studio/BoatManager";
 import Heading from "@/components/studio/Heading";
 import { MediaProvider } from "@/components/studio/media";
 import { listBoats } from "@/lib/server/boats";
-import { requireUser } from "@/lib/server/session";
+import { withUser } from "@/lib/server/session";
 import { getMedia, getSections } from "@/lib/server/studio";
 
 export const instant = false;
@@ -11,8 +11,7 @@ export const metadata: Metadata = { title: "Boats" };
 
 /** The boats under each service, with their status. Changes are live at once. */
 export default async function Boats({ searchParams }: { searchParams: Promise<{ service?: string | string[]; status?: string | string[] }> }) {
-  await requireUser("SEO");
-  const [{ service, status }, sections, media, boats] = await Promise.all([searchParams, getSections(), getMedia(), listBoats()]);
+  const [, [{ service, status }, sections, media, boats]] = await withUser("SEO", () => Promise.all([searchParams, getSections(), getMedia(), listBoats()]));
   const services = sections["services.items"].value.items.map((s) => ({ slug: String(s.slug), title: String(s.title) }));
   return (
     <>

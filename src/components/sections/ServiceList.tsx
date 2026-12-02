@@ -7,14 +7,13 @@ import SiteHeader from "@/components/SiteHeader";
 import SmoothScroll from "@/components/SmoothScroll";
 import { Footer } from "@/components/sections/Charter";
 import { breadcrumbLd, serviceListLd } from "@/lib/server/seo";
-import { availableBoatsByService } from "@/lib/server/boats";
 import { getSite } from "@/lib/server/site";
 import { servicePages, servicesHref, servicesOn } from "@/lib/services";
 import Title, { Tagged } from "@/components/Title";
 
 /** One page of the services: /services, /services/page/2 … */
 export default async function ServiceList({ page }: { page: number }) {
-  const [site, boats] = await Promise.all([getSite(), availableBoatsByService()]);
+  const site = await getSite();
   const intro = site.content["services.intro"];
   return (
     <>
@@ -38,7 +37,7 @@ export default async function ServiceList({ page }: { page: number }) {
               {servicesOn(site, page).map((s, i) => (
                 <li key={s.slug} data-aos="fade-up" data-aos-delay={(i % 3) * 130}>
                   <article className="h-full">
-                    <ServiceCard service={s} site={site} boats={boats[s.slug]} />
+                    <ServiceCard service={s} site={site} />
                   </article>
                 </li>
               ))}

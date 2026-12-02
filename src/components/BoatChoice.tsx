@@ -41,7 +41,7 @@ export function ChosenGallery({ photos, ...props }: { name: string; photos: stri
   return <Gallery key={chosen?.id ?? "service"} {...props} name={chosen ? `${chosen.name}, ${props.name}` : props.name} photos={shown} />;
 }
 
-/** "Choose your boat": a card for each available boat; nothing when the service has none */
+/** "Available boats": a card for each, to choose the one to book; nothing when the service has none */
 export function BoatChooser() {
   const { boats, chosen, choose } = use(Context);
   if (!boats.length) return null;
@@ -49,7 +49,7 @@ export function BoatChooser() {
   return (
     <div className="mt-7 border-t border-(--rule) pt-7">
       <p id="choose-boat" className="kicker text-(--accent)">
-        Choose your boat
+        Available boats · choose one
       </p>
       <div role="radiogroup" aria-labelledby="choose-boat" className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1">
         {boats.map((b, i) => {

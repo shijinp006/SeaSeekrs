@@ -16,6 +16,61 @@ const day = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric",
 /** 2026-11-25 → Wed, 25 Nov 2026 */
 export const dayLabel = (iso: string) => day.format(new Date(`${iso}T00:00:00Z`));
 
+/** "16:00" (as it is kept) → "4:00 PM" (as it is shown and sent) */
+export function timeLabel(time: string) {
+  const [h, m] = time.split(":").map(Number);
+  if (!Number.isInteger(h) || !Number.isInteger(m)) return time;
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** 4, 30, "PM" → "16:30" */
+export const time24 = (hour12: number, minute: number, half: "AM" | "PM") =>
+  `${String((hour12 % 12) + (half === "PM" ? 12 : 0)).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+
+/** Country codes for the phone number of a booking: the region first, then the rest by name */
+export const COUNTRY_CODES: [code: string, country: string][] = [
+  ["+971", "UAE"],
+  ["+966", "Saudi Arabia"],
+  ["+974", "Qatar"],
+  ["+968", "Oman"],
+  ["+965", "Kuwait"],
+  ["+973", "Bahrain"],
+  ["+91", "India"],
+  ["+92", "Pakistan"],
+  ["+44", "United Kingdom"],
+  ["+1", "USA / Canada"],
+  ["+61", "Australia"],
+  ["+880", "Bangladesh"],
+  ["+86", "China"],
+  ["+20", "Egypt"],
+  ["+33", "France"],
+  ["+49", "Germany"],
+  ["+62", "Indonesia"],
+  ["+98", "Iran"],
+  ["+964", "Iraq"],
+  ["+39", "Italy"],
+  ["+81", "Japan"],
+  ["+962", "Jordan"],
+  ["+254", "Kenya"],
+  ["+961", "Lebanon"],
+  ["+60", "Malaysia"],
+  ["+212", "Morocco"],
+  ["+977", "Nepal"],
+  ["+31", "Netherlands"],
+  ["+234", "Nigeria"],
+  ["+63", "Philippines"],
+  ["+7", "Russia / Kazakhstan"],
+  ["+65", "Singapore"],
+  ["+27", "South Africa"],
+  ["+82", "South Korea"],
+  ["+34", "Spain"],
+  ["+94", "Sri Lanka"],
+  ["+41", "Switzerland"],
+  ["+66", "Thailand"],
+  ["+90", "Türkiye"],
+  ["+380", "Ukraine"],
+];
+
 export type BookingText = {
   ref: string;
   serviceTitle: string;
@@ -39,13 +94,13 @@ export const bookingMessage = (business: string, b: BookingText) =>
     `Booking: ${b.ref}`,
     `Service: ${b.serviceTitle}`,
     ...(b.yacht ? [`Yacht: ${b.yacht}`] : []),
-    `Date: ${dayLabel(b.date)}, ${b.time}`,
+    `Date: ${dayLabel(b.date)}, ${timeLabel(b.time)}`,
     `Duration: ${hoursLabel(b.hours)}`,
     `Guests: ${b.guests}`,
     "",
     `Name: ${b.name}`,
     `Phone: ${b.phone}`,
-    `Email: ${b.email}`,
+    ...(b.email ? [`Email: ${b.email}`] : []),
     ...(b.message ? [`Message: ${b.message}`] : []),
   ]
     .join("\n")

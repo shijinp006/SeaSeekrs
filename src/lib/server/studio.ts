@@ -148,6 +148,13 @@ export async function lastPublished() {
   return db.publish.findFirst({ orderBy: { id: "desc" }, select: { at: true, by: true } });
 }
 
+/** One post, for its editor; null when there is none with this id */
+export async function getStudioPost(id: string) {
+  "use cache";
+  untilSaved();
+  return db.post.findUnique({ where: { id } });
+}
+
 export async function getStudioPosts() {
   "use cache";
   untilSaved();

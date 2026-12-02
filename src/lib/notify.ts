@@ -44,8 +44,30 @@ const toaster = Swal.mixin({
   },
 });
 
-const show = (icon: SweetAlertIcon, title: string, text?: string, timer?: number) =>
+/**
+ * SweetAlert shows one window at a time: a second question, or a toast, would take the place of the question on the
+ * screen, half drawn over it. So there is one question at a time (another one asked meanwhile is answered "no"), and a
+ * toast that comes while a question is open (an upload that finished) waits until it is answered.
+ */
+let asking = false;
+const waiting: (() => void)[] = [];
+/** True while a question is on the screen: Esc and clicks belong to it, not to the window behind */
+export const isAsking = () => asking;
+async function oneAtATime<T>(fire: () => Promise<T>, none: T): Promise<T> {
+  if (asking) return none;
+  asking = true;
+  try {
+    return await fire();
+  } finally {
+    asking = false;
+    waiting.splice(0).forEach((later) => later());
+  }
+}
+
+const show = (icon: SweetAlertIcon, title: string, text?: string, timer?: number): void => {
+  if (asking) return void waiting.push(() => show(icon, title, text, timer));
   void toaster.fire({ icon, title, text, target: host(), ...(timer ? { timer } : {}) });
+};
 
 /** Small messages in the corner that go away by themselves */
 export const toast = {
@@ -67,7 +89,10 @@ type Ask = {
 };
 
 /** Asks a yes-or-no question in a window; true on yes */
-export async function confirmAction({ title, text, confirm = "Yes", cancel = "Cancel", danger, icon = danger ? "warning" : "question" }: Ask) {
+export function confirmAction({ title, text, confirm = "Yes", cancel = "Cancel", danger, icon = danger ? "warning" : "question" }: Ask) {
+  return oneAtATime(() => fireQuestion({ title, text, confirm, cancel, danger, icon }), false);
+}
+async function fireQuestion({ title, text, confirm, cancel, danger, icon }: Ask) {
   const answer = await Swal.fire({
     ...base,
     target: host(),
@@ -88,7 +113,10 @@ export async function confirmAction({ title, text, confirm = "Yes", cancel = "Ca
  * Asks, then does it while the window shows a spinner. The window stays open with the error if it fails.
  * Resolves to true once it is done.
  */
-export async function confirmAndRun({ run, ...ask }: Ask & { run: () => Promise<{ ok: true } | { ok: false; error: string }> }) {
+export function confirmAndRun(question: Ask & { run: () => Promise<{ ok: true } | { ok: false; error: string }> }) {
+  return oneAtATime(() => fireAndRun(question), false);
+}
+async function fireAndRun({ run, ...ask }: Ask & { run: () => Promise<{ ok: true } | { ok: false; error: string }> }) {
   const answer = await Swal.fire({
     ...base,
     target: host(),
@@ -115,4 +143,4 @@ export async function confirmAndRun({ run, ...ask }: Ask & { run: () => Promise<
 
 /** A window with a message and one button, for what must not be missed */
 export const alertBox = (icon: SweetAlertIcon, title: string, text?: string) =>
-  Swal.fire({ ...base, target: host(), icon, title, text, confirmButtonText: "OK" });
+  oneAtATime(async () => void (await Swal.fire({ ...base, target: host(), icon, title, text, confirmButtonText: "OK" })), undefined);

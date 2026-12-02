@@ -25,20 +25,68 @@ function secured(response: NextResponse) {
 const orNotFound = (request: NextRequest, known: boolean) =>
   known ? NextResponse.next() : NextResponse.rewrite(new URL("/_not-found", request.url), { status: 404 });
 
+// The addresses that exist are kept, so a visit to a service or a post does not first wait a round trip to the
+// database (far away: ~250 ms each). An address in the list goes through at once, and a list older than KEEP is read
+// again in the background. An address not in the list is asked about again before it gets a 404, so a service or post
+// published a moment ago is never turned away.
+//
+// Only an address that is not in the list waits for the database, and for no more than WAIT: before, a database that
+// was slow to answer (Neon waking up, a new connection that hangs) held every click on the pager or a service for up
+// to 25 s, which looked like a link that did nothing. Without an answer in time the page decides itself (it shows the
+// not-found page too, but after a 200 has started).
+const KEEP = 30_000;
+const WAIT = 6_000;
+type Known = { at: number; slugs: Set<string> };
+type ServicesKnown = Known & { count: number };
+let posts: Known | null = null;
+let servicesKnown: ServicesKnown | null = null;
+const fresh = (k: Known) => Date.now() - k.at < KEEP;
+
+/** The answer, or null when there is none within WAIT (the read goes on, and is kept when it comes) */
+const inTime = <T,>(read: Promise<T>) =>
+  Promise.race([read.catch(() => null), new Promise<null>((done) => setTimeout(done, WAIT, null))]);
+
+// one read at a time, however many pages are asked for meanwhile
+let readingPosts: Promise<Known | null> | null = null;
+const readPosts = () =>
+  (readingPosts ??= db.post
+    .findMany({ where: { publishedSlug: { not: null } }, select: { publishedSlug: true } })
+    .then((rows) => (posts = { at: Date.now(), slugs: new Set(rows.map((r) => r.publishedSlug!)) }))
+    .catch(() => null)
+    .finally(() => (readingPosts = null)));
+
 async function postExists(slug: string) {
   if (!/^[a-z0-9-]{3,80}$/.test(slug)) return false; // no need to ask the database
-  return (await db.post.count({ where: { publishedSlug: slug } }).catch(() => 1)) > 0; // without a database, let the page decide
+  if (posts?.slugs.has(slug)) {
+    if (!fresh(posts)) void readPosts();
+    return true;
+  }
+  const now = await inTime(readPosts());
+  return now ? now.slugs.has(slug) : true; // without an answer, let the page decide
 }
 
-/** The addresses of the published services, or of the starting ones */
-async function serviceSlugs() {
-  const entry = await db.entry.findUnique({ where: { key: "services.items" }, select: { published: true } }).catch(() => null);
-  return ((entry?.published as { items?: { slug: string }[] } | null)?.items ?? services).map((s) => s.slug);
-}
+/** The addresses of the published services, or of the starting ones (not kept: the database is asked again next time) */
+let readingServices: Promise<ServicesKnown | null> | null = null;
+const readServices = () =>
+  (readingServices ??= db.entry
+    .findUnique({ where: { key: "services.items" }, select: { published: true } })
+    .then((entry) => {
+      const slugs = ((entry?.published as { items?: { slug: string }[] } | null)?.items ?? services).map((s) => s.slug);
+      const known = { at: Date.now(), slugs: new Set(slugs), count: slugs.length };
+      if (entry) servicesKnown = known;
+      return known;
+    })
+    .catch(() => null)
+    .finally(() => (readingServices = null)));
 
 async function serviceExists(name: string, page: string | undefined) {
-  const slugs = await serviceSlugs();
-  return page ? readServicesPage(page, pagesOf(slugs.length)) !== null : slugs.includes(name);
+  const ok = (k: ServicesKnown) => (page ? readServicesPage(page, pagesOf(k.count)) !== null : k.slugs.has(name));
+  if (servicesKnown && ok(servicesKnown)) {
+    if (!fresh(servicesKnown)) void readServices();
+    return true;
+  }
+  const now = await inTime(readServices());
+  return now ? ok(now) : true; // without an answer, let the page decide
 }
 
 export async function proxy(request: NextRequest) {

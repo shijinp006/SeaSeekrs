@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { BOAT_STATUS_HINT, BOAT_STATUS_LABEL, BOAT_STATUSES, isOnWebsite, type BoatRow, type BoatStatus } from "@/lib/boats";
 import { BoatList, type Service } from "./Boats";
-import { CARD, Icon, LINE, Note, type IconName } from "./ui";
+import { CARD, Icon, LINE, Note, SQUARE, type IconName } from "./ui";
 
 // The Boats page.
 // - At the top: how many boats are Available, Booked, in Maintenance and Hidden, over every service.
-// - "All boats": pick a service (its category), then add, change, order or delete its boats and set their status.
+// - "All boats": pick a service (its category), then add, change, order or delete its boats and set their status;
+//   or "All": every service's boats, one after another.
 // - A status: every boat with that status, grouped by service; changing a status here moves it out of the list.
 // Every change is live at once. The same list is in the form of each service.
 
@@ -21,13 +22,17 @@ const LOOK: Record<View, { icon: IconName; tone: string }> = {
   HIDDEN: { icon: "eyeoff", tone: "bg-ink/6 text-(--mute)" },
 };
 
+/** The "All" tab: every service's boats, one after another. A service with this address would win. */
+const EVERY = "all";
+
 const views = (v: string | undefined): View => (BOAT_STATUSES.includes(v as BoatStatus) ? (v as BoatStatus) : "ALL");
 
 export default function BoatManager({ services, initial, start, status }: { services: Service[]; initial: BoatRow[]; start?: string; status?: string }) {
   const [boats, setBoats] = useState(initial);
-  const [current, setCurrent] = useState(services.some((s) => s.slug === start) ? start! : (services[0]?.slug ?? ""));
+  const [current, setCurrent] = useState(services.some((s) => s.slug === start) || start === EVERY ? start! : (services[0]?.slug ?? ""));
   const [view, setView] = useState<View>(views(status));
-  const service = services.find((s) => s.slug === current);
+  const every = current === EVERY && !services.some((s) => s.slug === EVERY);
+  const service = every ? services[0] : services.find((s) => s.slug === current);
 
   /** a reload stays where it was */
   const remember = (next: { service?: string; view?: View }) => {
@@ -84,8 +89,17 @@ export default function BoatManager({ services, initial, start, status }: { serv
         <>
           {/* the services are the categories */}
           <nav aria-label="Services" className="mb-6 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => pick(EVERY)}
+              aria-pressed={every}
+              className={every ? `${LINE} ${SQUARE} border-(--accent) bg-(--accent)! text-white!` : `${LINE} ${SQUARE}`}
+              title={`${boats.filter((b) => isOnWebsite(b.status)).length} of ${boats.length} available`}
+            >
+              All <span className="opacity-70">{boats.length}</span>
+            </button>
             {services.map((s) => {
-              const here = s.slug === current;
+              const here = !every && s.slug === current;
               const all = of(s.slug);
               return (
                 <button
@@ -93,7 +107,7 @@ export default function BoatManager({ services, initial, start, status }: { serv
                   type="button"
                   onClick={() => pick(s.slug)}
                   aria-pressed={here}
-                  className={here ? `${LINE} border-(--accent) bg-(--accent)! text-white!` : LINE}
+                  className={here ? `${LINE} ${SQUARE} border-(--accent) bg-(--accent)! text-white!` : `${LINE} ${SQUARE}`}
                   title={`${all.filter((b) => isOnWebsite(b.status)).length} of ${all.length} available`}
                 >
                   {s.title} <span className="opacity-70">{all.length}</span>
@@ -101,15 +115,68 @@ export default function BoatManager({ services, initial, start, status }: { serv
               );
             })}
           </nav>
-          <p className="mb-4 text-[0.9375rem] text-(--mute)">
-            <strong className="font-medium text-ink">{service.title}</strong>: {mine.filter((b) => isOnWebsite(b.status)).length} of {mine.length} on the website
-          </p>
-          <BoatList service={service} boats={boats} setBoats={setBoats} services={services} onMoved={pick} />
+          {every ? (
+            <EveryService services={services} boats={boats} setBoats={setBoats} onOpen={pick} />
+          ) : (
+            <BoatList
+              service={service}
+              boats={boats}
+              setBoats={setBoats}
+              services={services}
+              onMoved={pick}
+              header={
+                <p className="text-[0.9375rem] text-(--mute)">
+                  <strong className="font-medium text-ink">{service.title}</strong>: {mine.filter((b) => isOnWebsite(b.status)).length} of {mine.length} on the website
+                </p>
+              }
+            />
+          )}
         </>
       ) : (
-        <ByStatus key={view} status={view}services={services} boats={boats} setBoats={setBoats} onAll={() => show("ALL")} />
+        <ByStatus key={view} status={view} services={services} boats={boats} setBoats={setBoats} onAll={() => show("ALL")} />
       )}
     </>
+  );
+}
+
+/** The "All" tab: the boats of every service that has some, under its name; a click on the name opens its tab */
+function EveryService({
+  services,
+  boats,
+  setBoats,
+  onOpen,
+}: {
+  services: Service[];
+  boats: BoatRow[];
+  setBoats: (update: (all: BoatRow[]) => BoatRow[]) => void;
+  onOpen: (slug: string) => void;
+}) {
+  const groups = services.filter((s) => boats.some((b) => b.serviceSlug === s.slug));
+  if (!groups.length) return <div className={`${CARD} p-8 text-center text-(--mute)`}>No boats yet. Choose a service above to add its first boat.</div>;
+  return (
+    <div className="space-y-8">
+      {groups.map((s) => {
+        const mine = boats.filter((b) => b.serviceSlug === s.slug);
+        return (
+          <section key={s.slug} aria-label={s.title}>
+            <BoatList
+              service={s}
+              boats={boats}
+              setBoats={setBoats}
+              services={services}
+              header={
+                <p className="text-[0.9375rem] text-(--mute)">
+                  <button type="button" onClick={() => onOpen(s.slug)} className="font-medium text-ink underline-offset-4 hover:text-(--accent) hover:underline">
+                    {s.title}
+                  </button>
+                  : {mine.filter((b) => isOnWebsite(b.status)).length} of {mine.length} on the website
+                </p>
+              }
+            />
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
@@ -136,7 +203,7 @@ function ByStatus({
         <p className="text-[0.9375rem] text-(--mute)">
           <strong className="font-medium text-ink">{BOAT_STATUS_LABEL[status]}</strong>: {BOAT_STATUS_HINT[status].toLowerCase()}.
         </p>
-        <button type="button" className={LINE} onClick={onAll}>
+        <button type="button" className={`${LINE} ${SQUARE}`} onClick={onAll}>
           All boats, by service
         </button>
       </div>

@@ -1,6 +1,7 @@
 import { ApiError, body, clientIp, openRoute } from "@/lib/server/api";
 import { db } from "@/lib/server/db";
 import { log } from "@/lib/server/log";
+import { refreshUsers } from "@/lib/server/refresh";
 import { checkPassword } from "@/lib/server/password";
 import { startSession } from "@/lib/server/session";
 import { loginSchema } from "@/lib/server/validate";
@@ -44,5 +45,6 @@ export const POST = openRoute(async (request) => {
   await db.loginAttempt.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - KEEP) } } });
   await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   await startSession(user.id, { ip, userAgent: request.headers.get("user-agent") });
+  refreshUsers(); // "last signed in" on the users page
   log.info({ ip, userId: user.id }, "signed in");
 });

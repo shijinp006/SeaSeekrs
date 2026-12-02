@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { dubaiDay, HOURS, hoursLabel, MAX_GUESTS } from "@/lib/booking";
+import { dubaiDay, HOURS, hoursLabel, MAX_GUESTS, time24 } from "@/lib/booking";
 import { BTN_GOLD, LINK } from "@/lib/motion";
 import { toast } from "@/lib/notify";
+import CountryCode from "./CountryCode";
 
 type Props = {
   service: { slug: string; title: string };
@@ -47,10 +48,31 @@ const INPUT =
 
 type Errors = Record<string, string>;
 
-function Field({ label, name, errors, optional, wide, children }: { label: string; name: string; errors: Errors; optional?: boolean; wide?: boolean; children: React.ReactNode }) {
+/** A label over its control. `group`: several controls (the time), named by the label instead of wrapped in it. */
+function Field({
+  label,
+  name,
+  errors,
+  optional,
+  wide,
+  group,
+  children,
+}: {
+  label: string;
+  name: string;
+  errors: Errors;
+  optional?: boolean;
+  wide?: boolean;
+  group?: boolean;
+  children: React.ReactNode;
+}) {
+  const Box = group ? "div" : "label";
   return (
-    <label className={`block ${wide ? "sm:col-span-2" : ""}`}>
-      <span className="mb-1.5 block text-[0.875rem] font-medium">
+    <Box
+      className={`block ${wide ? "sm:col-span-2" : ""}`}
+      {...(group && { role: "group", "aria-labelledby": `booking-${name}-label` })}
+    >
+      <span id={`booking-${name}-label`} className="mb-1.5 block text-[0.875rem] font-medium">
         {label}
         {optional && <span className="font-normal text-(--mute)"> (optional)</span>}
       </span>
@@ -60,7 +82,7 @@ function Field({ label, name, errors, optional, wide, children }: { label: strin
           {errors[name]}
         </span>
       )}
-    </label>
+    </Box>
   );
 }
 
@@ -89,7 +111,12 @@ function BookingDialog({ service, yachts, chat, chosen, onClose }: Props & { onC
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
-    const data = Object.fromEntries(new FormData(form));
+    const { phoneCode, phoneNumber, timeHour, timeMinute, timeHalf, ...data } = Object.fromEntries(new FormData(form)) as Record<string, string>;
+    // the number with its country code: one written with its own + already (pasted) is kept as it is; the 0 that starts
+    // a number dialled at home (050…) is left out after a country code
+    const number = phoneNumber.trim();
+    data.phone = number.startsWith("+") ? number : `${phoneCode} ${number.replace(/^0+/, "")}`;
+    data.time = time24(Number(timeHour), Number(timeMinute), timeHalf === "AM" ? "AM" : "PM");
     setBusy(true);
     setError("");
     setErrors({});
@@ -114,10 +141,13 @@ function BookingDialog({ service, yachts, chat, chosen, onClose }: Props & { onC
       tab?.close();
       const fields: Errors = json?.fields ?? {};
       setErrors(fields);
-      setError(json?.error ?? "The booking could not be sent.");
+      // the boat is not a field of the form: say it in words (taken off the website while the page was open)
+      setError(fields.yacht ? "This boat cannot be booked any more. Reload the page and choose another one." : (json?.error ?? "The booking could not be sent."));
       toast.error("Booking not sent", Object.keys(fields).length ? "Some fields need another look." : (json?.error ?? "Please try again."));
-      const first = Object.keys(fields).find((name) => form.elements.namedItem(name));
-      if (first) (form.elements.namedItem(first) as HTMLElement).focus();
+      // the phone and the time are sent as one each, from two or three controls: the first of them
+      const control = (name: string) => form.elements.namedItem(({ phone: "phoneNumber", time: "timeHour" } as Record<string, string>)[name] ?? name);
+      const first = Object.keys(fields).find((name) => control(name));
+      if (first) (control(first) as HTMLElement).focus();
     } catch {
       tab?.close();
       setError("No connection. Check your internet and try again.");
@@ -186,17 +216,54 @@ function BookingDialog({ service, yachts, chat, chosen, onClose }: Props & { onC
                 <Field label="Full name" name="name" errors={errors} wide>
                   <input {...field("name")} autoComplete="name" required maxLength={80} />
                 </Field>
-                <Field label="Phone / WhatsApp" name="phone" errors={errors}>
-                  <input {...field("phone")} type="tel" inputMode="tel" autoComplete="tel" placeholder="+971 50 123 4567" required minLength={7} maxLength={30} />
-                </Field>
-                <Field label="Email" name="email" errors={errors}>
-                  <input {...field("email")} type="email" autoComplete="email" required maxLength={160} />
+                <Field label="Phone / WhatsApp" name="phone" errors={errors} group wide>
+                  {/* the country code (with a search) and the number, sent as one: +971 50 123 4567 */}
+                  <span className="flex gap-2">
+                    <CountryCode name="phoneCode" className="w-[8.5rem]" />
+                    <input
+                      {...field("phone")}
+                      aria-label="Phone number"
+                      name="phoneNumber"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel-national"
+                      placeholder="50 123 4567"
+                      required
+                      minLength={6}
+                      maxLength={20}
+                      className={`${INPUT} min-w-0`}
+                    />
+                  </span>
                 </Field>
                 <Field label="Date" name="date" errors={errors}>
                   <input {...field("date")} type="date" min={days.min} max={days.max} required />
                 </Field>
-                <Field label="Start time" name="time" errors={errors}>
-                  <input {...field("time")} type="time" defaultValue="16:00" required />
+                <Field label="Start time" name="time" errors={errors} group>
+                  {/* 12-hour time: hour, minutes, AM or PM; sent as 16:30 */}
+                  <span className="flex gap-2">
+                    <select name="timeHour" defaultValue="4" aria-label="Hour" aria-invalid={Boolean(errors.time)} className={`${INPUT} min-w-0 px-3!`}>
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => (
+                        <option key={h} value={h}>
+                          {h}
+                        </option>
+                      ))}
+                    </select>
+                    <select name="timeMinute" defaultValue="0" aria-label="Minutes" className={`${INPUT} min-w-0 px-3!`}>
+                      {Array.from({ length: 60 }, (_, m) => m).map((m) => (
+                        <option key={m} value={m}>
+                          :{String(m).padStart(2, "0")}
+                        </option>
+                      ))}
+                    </select>
+                    <span role="radiogroup" aria-label="AM or PM" className="flex shrink-0 overflow-hidden rounded-[0.8rem] border border-[#17202a33] bg-white">
+                      {(["AM", "PM"] as const).map((half) => (
+                        <label key={half} className="relative grid cursor-pointer place-items-center px-3 text-[0.9375rem] font-medium transition-colors has-checked:bg-navy-deep has-checked:text-white has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-(--accent)">
+                          <input type="radio" name="timeHalf" value={half} defaultChecked={half === "PM"} className="sr-only" />
+                          {half}
+                        </label>
+                      ))}
+                    </span>
+                  </span>
                 </Field>
                 <Field label="Duration" name="hours" errors={errors}>
                   <select {...field("hours")} defaultValue="2">
@@ -210,18 +277,8 @@ function BookingDialog({ service, yachts, chat, chosen, onClose }: Props & { onC
                 <Field label="Guests" name="guests" errors={errors}>
                   <input {...field("guests")} type="number" inputMode="numeric" min={1} max={MAX_GUESTS} step={1} defaultValue={4} required />
                 </Field>
-                {yachts.length > 0 && (
-                  <Field label="Yacht" name="yacht" errors={errors} optional wide>
-                    <select {...field("yacht")} defaultValue={chosen && yachts.includes(chosen) ? chosen : yachts.length === 1 ? yachts[0] : ""}>
-                      <option value="">No preference</option>
-                      {yachts.map((y) => (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                )}
+                {/* the boat is chosen on the page ("Available boats"), not in the form: it goes with the booking */}
+                <input type="hidden" name="yacht" value={chosen && yachts.includes(chosen) ? chosen : yachts.length === 1 ? yachts[0] : ""} />
                 <Field label="Anything else?" name="message" errors={errors} optional wide>
                   <textarea {...field("message")} rows={3} maxLength={1000} placeholder="Occasion, addons, pickup point…" />
                 </Field>

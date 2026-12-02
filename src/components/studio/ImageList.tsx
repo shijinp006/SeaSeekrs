@@ -4,8 +4,9 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { confirmAction, toast } from "@/lib/notify";
-import { send, upload, type MediaItem } from "@/lib/studio/client";
+import { send, type MediaItem } from "@/lib/studio/client";
 import { altIssue } from "@/lib/studio/seo";
+import { ACCEPT, OVER, picturesOf, uploadAll, useDrop } from "./drop";
 import { Badge, CARD, GOLD, Icon, ICON_BTN, INPUT, LINE, Note } from "./ui";
 
 type Item = MediaItem & { uses: string[] };
@@ -90,32 +91,36 @@ export default function ImageList({ items }: { items: Item[] }) {
     return (!only || (!m.decorative && altIssue(alt))) && (!q || `${m.name} ${alt}`.toLowerCase().includes(q));
   });
 
-  const add = async (f: File | undefined) => {
-    if (!f) return;
+  // pictures chosen or dropped from the computer, several at once
+  const add = async (files: File[]) => {
+    if (!files.length) return;
     setBusy(true);
     setError("");
-    const r = await upload(f);
+    const done = await uploadAll(files);
     setBusy(false);
     if (file.current) file.current.value = "";
-    if (!r.ok) {
-      setError(r.error);
-      return toast.error("Not uploaded", r.error);
-    }
-    toast.success("Picture uploaded", r.data.name);
-    router.refresh();
+    if (done.length < files.length) setError(`${files.length - done.length} of the pictures were not uploaded.`);
+    if (done.length) router.refresh();
   };
+  const { over, bind } = useDrop(add, busy);
 
   return (
-    <>
+    <div {...bind} className={`relative rounded-[0.9rem] transition-colors ${over ? OVER : ""}`}>
+      {over && (
+        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[0.9rem] bg-white/80 text-[0.9375rem] font-medium">
+          Drop the pictures to upload them
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <input aria-label="Search pictures" placeholder="Search by name or alt text" value={query} onChange={(e) => setQuery(e.target.value)} className={`${INPUT} max-w-xs`} />
         <label className="flex items-center gap-2 text-[0.875rem]">
           <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} className="size-4 accent-[#08757a]" />
           Only those that need alt text
         </label>
-        <input ref={file} type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="hidden" onChange={(e) => add(e.target.files?.[0])} />
-        <button type="button" className={`${GOLD} sm:ml-auto`} disabled={busy} onClick={() => file.current?.click()}>
-          <Icon name="upload" /> {busy ? "Uploading…" : "Upload a picture"}
+        <input ref={file} type="file" accept={ACCEPT} multiple className="hidden" onChange={(e) => add(picturesOf(e.target.files))} />
+        <span className="text-[0.8125rem] text-(--mute) sm:ml-auto">or drag pictures onto this page</span>
+        <button type="button" className={GOLD} disabled={busy} onClick={() => file.current?.click()}>
+          <Icon name="upload" /> {busy ? "Uploading…" : "Upload pictures"}
         </button>
       </div>
       {error && (
@@ -129,6 +134,6 @@ export default function ImageList({ items }: { items: Item[] }) {
         ))}
         {!shown.length && <li className="p-6 text-(--mute)">No picture matches.</li>}
       </ul>
-    </>
+    </div>
   );
 }

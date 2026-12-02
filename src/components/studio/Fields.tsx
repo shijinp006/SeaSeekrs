@@ -1,11 +1,13 @@
 "use client";
 
-import { useId, useState } from "react";
-import { confirmAction } from "@/lib/notify";
+import { useEffect, useId, useRef, useState } from "react";
+import { confirmAction, toast } from "@/lib/notify";
 import type { Field } from "@/lib/studio/fields";
 import { descriptionIssue, titleIssue } from "@/lib/studio/seo";
 import { AmenityPicker } from "./Amenities";
+import { ACCEPT, picturesOf, uploadAll, useDrop } from "./drop";
 import { ImageField } from "./ImagePicker";
+import { useMedia } from "./media";
 import Pager from "./Pager";
 import { Icon, ICON_BTN, INPUT, LABEL, LINE } from "./ui";
 
@@ -190,6 +192,38 @@ function Strings({ field: f, value, onChange, errors, path }: Many<string>) {
 }
 
 function Images({ field: f, value, onChange, errors, path }: Many<string>) {
+  const media = useMedia();
+  const [busy, setBusy] = useState(0); // how many are being uploaded
+  const file = useRef<HTMLInputElement>(null);
+  const max = f.maxItems ?? 50;
+  const room = max - value.filter(Boolean).length;
+  const latest = useRef(value); // the uploads take a while: the value may change meanwhile
+  useEffect(() => {
+    latest.current = value;
+  });
+
+  // pictures from the computer, dropped or chosen (several at once): uploaded and added at the end, as many as fit
+  const add = async (files: File[]) => {
+    if (room <= 0) return toast.error("No room for more photos", `Up to ${max} photos.`);
+    if (files.length > room) toast.error("Some photos were left out", `Up to ${max} photos: ${room} more can be added.`);
+    const some = files.slice(0, room);
+    setBusy(some.length);
+    const items = await uploadAll(some);
+    setBusy(0);
+    if (file.current) file.current.value = "";
+    if (!items.length) return;
+    items.forEach((m) => media?.add(m));
+    // fill the empty rows ("Add a photo" not yet chosen) first, from the value as it is now
+    const next = [...latest.current];
+    for (const m of items) {
+      const gap = next.indexOf("");
+      if (gap >= 0) next[gap] = m.path;
+      else next.push(m.path);
+    }
+    onChange(next);
+  };
+  const { over, bind } = useDrop(add, busy > 0);
+
   return (
     <div>
       <ul className="space-y-2">
@@ -207,7 +241,30 @@ function Images({ field: f, value, onChange, errors, path }: Many<string>) {
           </li>
         ))}
       </ul>
-      <Add label="Add a photo" off={value.length >= (f.maxItems ?? 50)} onClick={() => onChange([...value, ""])} />
+      <div
+        {...bind}
+        className={`mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-[0.9rem] border-2 border-dashed px-4 py-5 text-center text-[0.875rem] transition-colors ${
+          over ? "border-(--accent) bg-(--accent)/6" : "border-(--rule)"
+        } ${room <= 0 ? "opacity-60" : ""}`}
+      >
+        <input ref={file} type="file" accept={ACCEPT} multiple className="hidden" onChange={(e) => add(picturesOf(e.target.files))} />
+        <Icon name="upload" className="size-5 text-(--mute)" />
+        {busy ? (
+          <span className="font-medium">Uploading {busy === 1 ? "the photo" : `${busy} photos`}…</span>
+        ) : room <= 0 ? (
+          <span className="text-(--mute)">All {max} photos added. Remove one to add another.</span>
+        ) : (
+          <>
+            <span className="text-(--mute)">{over ? "Drop to upload" : "Drag photos here, or"}</span>
+            {!over && (
+              <button type="button" className={LINE} onClick={() => file.current?.click()}>
+                Upload photos
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      <Add label="Choose from the library" off={value.length >= max} onClick={() => onChange([...value, ""])} />
     </div>
   );
 }

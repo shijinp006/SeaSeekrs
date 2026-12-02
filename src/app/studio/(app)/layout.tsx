@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Sidebar from "@/components/studio/Sidebar";
 import TopBar from "@/components/studio/TopBar";
-import { requireUser } from "@/lib/server/session";
+import { withUser } from "@/lib/server/session";
 import { getPending, lastPublished } from "@/lib/server/studio";
 
 // Every page here depends on who is signed in: wait for the session instead of streaming around it
@@ -12,8 +12,7 @@ const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: 
 
 /** The SEO studio: for SEO specialists only. The admin works in /admin. */
 export default async function StudioLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser("SEO");
-  const [pending, last] = await Promise.all([getPending(), lastPublished()]);
+  const [user, [pending, last]] = await withUser("SEO", () => Promise.all([getPending(), lastPublished()]));
   return (
     <div data-tone="foam" data-studio className="min-h-svh bg-foam text-ink">
       <Sidebar user={user} />

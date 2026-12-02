@@ -13,10 +13,9 @@ import { LINK } from "@/lib/motion";
 import { breadcrumbLd, pageMetadata, serviceLd } from "@/lib/server/seo";
 import { getSite, publishedSite } from "@/lib/server/site";
 import ServiceAmenities from "@/components/sections/ServiceAmenities";
-import ServiceBoats from "@/components/sections/ServiceBoats";
 import { amenitiesOf } from "@/lib/server/amenities";
 import { availableBoats } from "@/lib/server/boats";
-import { getService, servicesOf, yachtsFor } from "@/lib/services";
+import { getService, priceOf, servicesOf, yachtsFor } from "@/lib/services";
 
 // Waits for the service instead of streaming it in, so an unknown address answers with a real 404
 export const instant = false;
@@ -65,6 +64,7 @@ export default async function ServicePage({ params }: Props) {
   const [boats, amenities] = await Promise.all([availableBoats(service.slug), amenitiesOf(service.amenities)]);
   // alt text of the photos of the service and of its boats (the gallery shows the chosen boat's)
   const alts = Object.fromEntries([...photos, ...boats.flatMap((b) => b.photos)].map((p) => [p, site.alts[p] ?? ""]));
+  const price = priceOf(service);
   const yachts = boats.length ? boats.map((b) => b.name) : yachtsFor(service, site).map((y) => y.title);
   return (
     <>
@@ -91,6 +91,12 @@ export default async function ServicePage({ params }: Props) {
               </div>
               <div className="lg:col-span-5">
                 <h1 className="display t-section">{service.title}</h1>
+                {price && (
+                  <p className="mt-4 flex items-baseline gap-2">
+                    <span className="font-serif text-[1.6rem] font-semibold leading-none">{price.amount}</span>
+                    <span className="text-(--mute)">{price.per}</span>
+                  </p>
+                )}
                 <h2 data-aos="fade-up" className="mt-6 font-serif text-[1.35rem]">About this service</h2>
                 <div data-aos="fade-up" className="mt-3 space-y-4 t-lead text-(--mute)">
                   {service.body.map((p, i) => (
@@ -98,6 +104,8 @@ export default async function ServicePage({ params }: Props) {
                   ))}
                 </div>
                 <Checks items={service.points} className="mt-7 space-y-3 border-t border-(--rule) pt-7" />
+                {/* everything in the first screen: what is on board, the boats to choose from, and booking */}
+                <ServiceAmenities amenities={amenities} />
                 <BoatChooser />
                 <div className="mt-9 flex flex-wrap items-center gap-x-8 gap-y-4">
                   <ChosenBookNow service={{ slug: service.slug, title: service.title }} yachts={yachts} chat={book(business, service.title)} />
@@ -109,8 +117,6 @@ export default async function ServicePage({ params }: Props) {
             </div>
             </BoatChoiceProvider>
           </section>
-          <ServiceAmenities amenities={amenities} title={service.title} photo={photos[1] ?? photos[0]} />
-          <ServiceBoats boats={boats} service={{ slug: service.slug, title: service.title }} chat={book(business, service.title)} alts={site.alts} />
         </div>
       </main>
 </PageTransition>

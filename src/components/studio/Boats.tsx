@@ -8,7 +8,10 @@ import { confirmAction, confirmAndRun, toast } from "@/lib/notify";
 import { send, type Result } from "@/lib/studio/client";
 import type { Field } from "@/lib/studio/fields";
 import { FieldInput } from "./Fields";
-import { Badge, Icon, ICON_BTN, INPUT, LABEL, LINE, Modal, NAVY, Note } from "./ui";
+import { CARD_GRID, ItemCard, usePages } from "./ItemCard";
+import Pager from "./Pager";
+import { ImageField } from "./ImagePicker";
+import { Badge, Icon, ICON_BTN, INPUT, LABEL, LINE, Modal, NAVY, Note, SQUARE } from "./ui";
 
 // The boats of one service, used on the Boats page and inside the form of a service:
 // - BoatList: the rows (status, order, edit, delete) and "Add a boat"
@@ -41,8 +44,24 @@ const factsOf = (b: Pick<BoatRow, "length" | "capacity" | "pricePerHour">) =>
 /** A boat not saved yet (in the form of a new service) has an id of its own, never sent */
 const LOCAL = "local-";
 
-/** The photos of a boat: the same picker as the photos of a service */
-const PHOTOS: Field = { key: "photos", label: "Photos", type: "images", minItems: 0, maxItems: 10, hint: "The first one is the main photo. Use the arrows to change the order." };
+// The photos of a boat are one list, kept as before: the cover first, then the others. The form shows them apart.
+const MOST_PHOTOS = 10;
+const MORE: Field = {
+  key: "more",
+  label: "More photos",
+  type: "images",
+  minItems: 0,
+  maxItems: MOST_PHOTOS - 1,
+  hint: "Shown in the gallery of the boat after the cover, in this order. Use the arrows to change it.",
+};
+/** errors of the server name the whole list (photos.3): those of the other photos, named as in the form (more.2) */
+const moreErrors = (errors: Errors): Errors =>
+  Object.fromEntries(
+    Object.entries(errors).flatMap(([k, v]) => {
+      const n = /^photos\.(\d+)$/.exec(k);
+      return n && Number(n[1]) > 0 ? [[`more.${Number(n[1]) - 1}`, v]] : [];
+    }),
+  );
 
 /** What the server takes: `photo` is worked out there, from the photos */
 const toSend = ({ serviceSlug, name, description, photos, length, capacity, pricePerHour, status }: Omit<BoatDraft, "id">) => ({
@@ -78,6 +97,15 @@ export function BoatForm({
   const [busy, setBusy] = useState(false);
   const changed = JSON.stringify(draft) !== JSON.stringify(initial);
   const set = <K extends keyof BoatDraft>(key: K, v: BoatDraft[K]) => setDraft((d) => ({ ...d, [key]: v }));
+  // the cover and the other photos, as the form shows them; rows not chosen yet ("") stay until it is saved
+  const [cover, setCover] = useState(initial.photos[0] ?? "");
+  const [more, setMore] = useState(initial.photos.slice(1));
+  const setPhotos = (c: string, m: string[]) => {
+    setCover(c);
+    setMore(m);
+    const photos = [c, ...m].filter(Boolean);
+    setDraft((d) => ({ ...d, photos, photo: photos[0] ?? "" }));
+  };
 
   const close = async () => {
     if (busy) return;
@@ -134,13 +162,18 @@ export function BoatForm({
           <input type="number" min={0} value={draft.pricePerHour} onChange={(e) => set("pricePerHour", Number(e.target.value))} className={INPUT} />
         </Text>
         <div className="col-span-full">
-          <FieldInput
-            field={PHOTOS}
-            value={draft.photos}
-            onChange={(v) => setDraft((d) => ({ ...d, photos: v as string[], photo: (v as string[])[0] ?? "" }))}
-            errors={errors}
-            path="photos"
-          />
+          <p className={LABEL}>Cover photo</p>
+          <p className="mt-0.5 text-[0.8125rem] text-(--mute)">
+            The main photo: on the card of the boat, in “Choose your boat” and first in its gallery.
+          </p>
+          <div className="mt-2">
+            <ImageField value={cover} onChange={(p) => setPhotos(p, more)} invalid={!!(errors.photos || errors["photos.0"])} />
+          </div>
+          {(errors["photos.0"] || errors.photos) && <p className="mt-1 text-[0.8125rem] text-[#a52a2a]">{errors["photos.0"] || errors.photos}</p>}
+          {!cover && more.some(Boolean) && <p className="mt-1 text-[0.8125rem] text-[#7a4d00]">Add a cover photo, or the first of the photos below is used.</p>}
+        </div>
+        <div className="col-span-full">
+          <FieldInput field={MORE} value={more} onChange={(v) => setPhotos(cover, v as string[])} errors={moreErrors(errors)} path="more" />
         </div>
         <Text label="Description" error={errors.description} wide>
           <textarea rows={3} value={draft.description} onChange={(e) => set("description", e.target.value)} maxLength={1000} className={INPUT} />
@@ -185,6 +218,7 @@ export function BoatList({
   onMoved,
   only,
   choices,
+  header,
 }: {
   service: Service;
   boats: BoatRow[];
@@ -197,10 +231,13 @@ export function BoatList({
   only?: BoatStatus;
   /** given: "Add a boat" is a dropdown of these boats (from other services), and a new one */
   choices?: { boats: BoatRow[]; services: Service[]; onPick: (boat: BoatRow) => void };
+  /** given: a line above the cards, with "Add a boat" at its right instead of below them */
+  header?: React.ReactNode;
 }) {
   const [editing, setEditing] = useState<BoatDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const shown = boats.filter((b) => b.serviceSlug === service.slug && (!only || b.status === only)).sort((a, b) => a.sortOrder - b.sortOrder);
+  const paged = usePages(shown, 6);
   const put = (boat: BoatRow) => setBoats((all) => (all.some((b) => b.id === boat.id) ? all.map((b) => (b.id === boat.id ? boat : b)) : [...all, boat]));
 
   const save = async ({ id, ...data }: BoatDraft): Promise<Result<unknown>> => {
@@ -267,64 +304,109 @@ export function BoatList({
 
   return (
     <>
-      <div className="overflow-hidden rounded-[0.9rem] border border-(--rule) bg-white">
-        {shown.length ? (
-          <ul className="divide-y divide-(--rule)">
-            {shown.map((b, i) => (
-              <li key={b.id} className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 px-4 py-3.5 sm:flex sm:items-center sm:gap-4">
-                <button
-                  type="button"
-                  onClick={() => open(b)}
-                  aria-label={`Edit ${b.name}`}
-                  className="relative grid h-14 w-[4.5rem] shrink-0 place-items-center overflow-hidden rounded-[0.6rem] bg-ink/8 focus-visible:outline-2 focus-visible:outline-(--accent) sm:w-20"
-                >
-                  {b.photo ? <Image src={b.photo} alt="" fill sizes="5rem" className="object-cover" /> : <Icon name="boat" className="size-6 text-(--mute)" />}
-                </button>
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2 text-[0.9375rem] font-medium">
-                    {b.name}
-                    <Badge tone={TONE[b.status]}>{BOAT_STATUS_LABEL[b.status]}</Badge>
-                    {local && <Badge tone="calm">{isLocal(b.id) ? "Added when you save" : "Moved here when you save"}</Badge>}
-                  </p>
-                  <p className="mt-0.5 truncate text-[0.8125rem] text-(--mute)">{factsOf(b) || "No details yet"}</p>
-                </div>
-                <div className="col-span-full flex flex-wrap items-center gap-1.5 sm:col-auto">
-                  <select aria-label={`Status of ${b.name}`} value={b.status} onChange={(e) => setStatus(b, e.target.value as BoatStatus)} className={`${INPUT} w-auto! py-2!`}>
-                    {BOAT_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {BOAT_STATUS_LABEL[s]}
-                      </option>
-                    ))}
-                  </select>
-                  {!only && (
+      {header && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          {header}
+          {!only && !choices && (
+            <button type="button" className={`${LINE} ${SQUARE}`} onClick={() => open()}>
+              <Icon name="plus" className="size-4" /> Add a boat
+            </button>
+          )}
+        </div>
+      )}
+      {shown.length ? (
+        <>
+          <ul className={CARD_GRID}>
+            {paged.rows.map((b, n) => {
+              const i = paged.from + n; // its place in the whole list
+              return (
+                <ItemCard
+                  key={b.id}
+                  title={b.name}
+                  onOpen={() => open(b)}
+                  number={only ? undefined : i + 1}
+                  dim={!isOnWebsite(b.status)}
+                  cover={
+                    b.photo ? (
+                      <Image src={b.photo} alt="" fill sizes="(min-width: 1280px) 22rem, (min-width: 640px) 45vw, 100vw" className="object-cover transition-[scale] duration-500 group-hover:scale-[1.03]" />
+                    ) : (
+                      <Icon name="boat" className="absolute inset-0 m-auto size-7 text-(--mute)" />
+                    )
+                  }
+                  tags={
                     <>
-                      <button type="button" className={ICON_BTN} aria-label={`Move ${b.name} up`} disabled={busy || i === 0} onClick={() => move(i, i - 1)}>
-                        <Icon name="up" className="size-4" />
+                      <Badge tone={TONE[b.status]}>{BOAT_STATUS_LABEL[b.status]}</Badge>
+                      {local && <Badge tone="calm">{isLocal(b.id) ? "Added when you save" : "Moved here when you save"}</Badge>}
+                    </>
+                  }
+                  actions={
+                    <>
+                      <select
+                        aria-label={`Status of ${b.name}`}
+                        value={b.status}
+                        onChange={(e) => setStatus(b, e.target.value as BoatStatus)}
+                        // a row of its own: the buttons below always fit on one line, however narrow the card
+                        className={`${INPUT} mb-1.5 basis-full py-1.5! text-[0.8125rem]!`}
+                      >
+                        {BOAT_STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {BOAT_STATUS_LABEL[s]}
+                          </option>
+                        ))}
+                      </select>
+                      {!only && (
+                        <>
+                          <button type="button" className={ICON_BTN} aria-label={`Move ${b.name} earlier`} title="Move earlier" disabled={busy || i === 0} onClick={() => move(i, i - 1)}>
+                            <Icon name="arrow" className="size-4 rotate-180" />
+                          </button>
+                          <button
+                            type="button"
+                            className={ICON_BTN}
+                            aria-label={`Move ${b.name} later`}
+                            title="Move later"
+                            disabled={busy || i === shown.length - 1}
+                            onClick={() => move(i, i + 1)}
+                          >
+                            <Icon name="arrow" className="size-4" />
+                          </button>
+                        </>
+                      )}
+                      <button type="button" className={`${ICON_BTN} ml-auto`} aria-label={`Edit ${b.name}`} title="Edit" onClick={() => open(b)}>
+                        <Icon name="pen" className="size-4" />
                       </button>
-                      <button type="button" className={ICON_BTN} aria-label={`Move ${b.name} down`} disabled={busy || i === shown.length - 1} onClick={() => move(i, i + 1)}>
-                        <Icon name="down" className="size-4" />
+                      <button
+                        type="button"
+                        className={`${ICON_BTN} hover:bg-[#a52a2a]/10! hover:text-[#a52a2a]!`}
+                        aria-label={`Delete ${b.name}`}
+                        title="Delete"
+                        onClick={() => remove(b)}
+                      >
+                        <Icon name="trash" className="size-4" />
                       </button>
                     </>
-                  )}
-                  <button type="button" className={ICON_BTN} aria-label={`Edit ${b.name}`} onClick={() => open(b)}>
-                    <Icon name="pen" className="size-4" />
-                  </button>
-                  <button type="button" className={ICON_BTN} aria-label={`Delete ${b.name}`} onClick={() => remove(b)}>
-                    <Icon name="trash" className="size-4" />
-                  </button>
-                </div>
-              </li>
-            ))}
+                  }
+                >
+                  <p className="mt-1 truncate text-[0.8125rem] text-(--mute)">{factsOf(b) || "No details yet"}</p>
+                </ItemCard>
+              );
+            })}
           </ul>
-        ) : (
-          <p className="flex items-center justify-center gap-2.5 px-5 py-5 text-center text-[0.9375rem] text-(--mute)">
-            <Icon name="boat" className="size-5 opacity-60" />
-            {only ? `No ${BOAT_STATUS_LABEL[only].toLowerCase()} boats under ${service.title} now.` : choices ? "No boats yet. Choose one below, or add a new one." : `No boats under ${service.title || "this service"} yet.`}
-          </p>
-        )}
-      </div>
-      {!only && !choices && (
-        <button type="button" className={`${LINE} mt-3`} onClick={() => open()}>
+          <Pager
+            page={paged.page}
+            pages={paged.pages}
+            onPage={paged.setPage}
+            label={`Pages of the boats of ${service.title || "this service"}`}
+            summary={`${paged.from + 1}–${paged.from + paged.rows.length} of ${shown.length} boats`}
+          />
+        </>
+      ) : (
+        <p className="flex items-center justify-center gap-2.5 rounded-[0.9rem] border border-(--rule) bg-white px-5 py-5 text-center text-[0.9375rem] text-(--mute)">
+          <Icon name="boat" className="size-5 opacity-60" />
+          {only ? `No ${BOAT_STATUS_LABEL[only].toLowerCase()} boats under ${service.title} now.` : choices ? "No boats yet. Choose one below, or add a new one." : `No boats under ${service.title || "this service"} yet.`}
+        </p>
+      )}
+      {!only && !choices && !header && (
+        <button type="button" className={`${LINE} ${SQUARE} mt-3`} onClick={() => open()}>
           <Icon name="plus" className="size-4" /> Add a boat
         </button>
       )}

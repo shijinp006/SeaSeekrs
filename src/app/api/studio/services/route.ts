@@ -6,7 +6,7 @@ import { getSections } from "@/lib/server/studio";
 // `index` is the place of the service in the whole list, which the admin's edits are saved against.
 
 const PER_PAGE = 6;
-const FIELDS = ["title", "slug", "summary", "yacht"] as const;
+const FIELDS = ["title", "slug", "summary"] as const;
 
 /** Lower case, without accents: "Café" finds "cafe" */
 const plain = (s: string) =>

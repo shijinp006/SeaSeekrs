@@ -176,6 +176,14 @@ export const services: ServiceText[] = [
 
 export type Service = Sections["services.items"]["items"][number];
 
+const UNIT: Record<string, string> = { hour: "per hour", person: "per person", trip: "per trip", day: "per day" };
+/** "AED 1,450" and "per hour"; null when the service has no price (visitors ask for it) */
+export function priceOf({ price, priceUnit }: Pick<Service, "price" | "priceUnit">) {
+  const n = Number(price);
+  if (!price || !Number.isFinite(n) || n <= 0) return null;
+  return { amount: `AED ${n.toLocaleString("en-US")}`, per: UNIT[priceUnit] ?? "", value: n };
+}
+
 export const servicesOf = (site: Site): Service[] => site.content["services.items"].items;
 export const pagesOf = (count: number) => Math.ceil(count / SERVICES_PER_PAGE);
 export const servicePages = (site: Site) => pagesOf(servicesOf(site).length);

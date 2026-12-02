@@ -2,7 +2,7 @@ import "server-only";
 import type { Metadata } from "next";
 import { company } from "@/lib/content";
 import { whatsapp } from "@/lib/links";
-import type { Service } from "@/lib/services";
+import { priceOf, type Service } from "@/lib/services";
 import { siteUrl, type PublicPost, type Site } from "./site";
 
 type Seo = { title: string; description: string; image: string; noindex?: boolean };
@@ -72,7 +72,14 @@ export const serviceLd = (service: Service, { content: { business } }: Site) => 
   image: service.photos.map((p) => siteUrl(p)),
   areaServed: { "@type": "City", name: "Dubai" },
   provider: { "@type": "LocalBusiness", ...BUSINESS, name: business.name, url: siteUrl(), telephone: business.mobile },
+  ...offerOf(service),
 });
+
+/** The price, for Google: only when one is given */
+function offerOf(service: Service) {
+  const price = priceOf(service);
+  return price ? { offers: { "@type": "Offer", price: price.value, priceCurrency: "AED", description: `${price.amount} ${price.per}`.trim() } } : {};
+}
 
 export const serviceListLd = (services: Service[]) => ({
   "@context": "https://schema.org",
